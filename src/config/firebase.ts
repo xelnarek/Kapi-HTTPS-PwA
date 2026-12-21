@@ -16,14 +16,25 @@ export interface FirebaseBundle {
 let cachedBundle: FirebaseBundle | null = null;
 let connectionCheckPromise: Promise<void> | null = null;
 
-async function verifyFirestoreConnection(db: Firestore): Promise<void> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      safeLog('warn', 'Brak połączenia z serwerem Firestore przy inicjalizacji (tryb offline).');
+export async function verifyFirestoreConnection(db?: Firestore): Promise<void> {
+  const targetDb = db ?? cachedBundle?.db;
+  if (!targetDb || !cachedBundle?.auth.currentUser) return;
+  if (connectionCheckPromise) return connectionCheckPromise;
+  connectionCheckPromise = (async () => {
+    try {
+      await getDocFromServer(doc(targetDb, 'test', 'connection'));
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('the client is offline')) {
+        safeLog('warn', 'Brak połączenia z serwerem Firestore przy inicjalizacji (tryb offline).');
+      }
+      connectionCheckPromise = null;
     }
-  }
+  })();
+  return connectionCheckPromise;
+}
+
+export function resetConnectionCheck(): void {
+  connectionCheckPromise = null;
 }
 
 export function getFirebaseBundle(): FirebaseBundle | null {
@@ -63,8 +74,5 @@ export function getFirebaseBundle(): FirebaseBundle | null {
   const storage = getStorage(app);
 
   cachedBundle = { app, auth, db, storage, appCheck };
-  if (!connectionCheckPromise) {
-    connectionCheckPromise = verifyFirestoreConnection(db);
-  }
   return cachedBundle;
 }

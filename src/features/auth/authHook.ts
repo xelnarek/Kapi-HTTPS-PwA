@@ -6,6 +6,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  type User as FirebaseUser,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { COLLECTIONS } from '../../config/constants';
@@ -16,12 +17,23 @@ import {
   isMockModeAllowed,
   safeLog,
 } from '../../config/env';
-import { getFirebaseBundle } from '../../config/firebase';
+import {
+  getFirebaseBundle,
+  resetConnectionCheck,
+  verifyFirestoreConnection,
+  type FirebaseBundle,
+} from '../../config/firebase';
 import { UserRole } from '../../config/roles';
 import { resetWmsRepository } from '../../services/repository';
 import type { AuthenticatedUser } from '../../types/auth';
+import type { PendingAccessInfo } from './PendingAccessScreen';
 
 const MOCK_SESSION_KEY = 'kapi_mock_session_v1';
+
+function parseRole(raw: unknown): UserRole | null {
+  const s = String(raw ?? '');
+  return Object.values(UserRole).includes(s as UserRole) ? (s as UserRole) : null;
+}
 
 export function useAuth() {
   const configured = isFirebaseConfigured();
@@ -31,8 +43,54 @@ export function useAuth() {
 
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [deactivated, setDeactivated] = useState<boolean>(false);
+  const [pendingAccess, setPendingAccess] = useState<PendingAccessInfo | null>(null);
+  const [checkingAccess, setCheckingAccess] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(configured && !devMockRequested);
   const [error, setError] = useState<string | null>(productionBlocker);
+
+  const verifyAuthorizedProfile = useCallback(async (bundle: FirebaseBundle, fbUser: FirebaseUser) => {
+    const authSnap = await getDoc(doc(bundle.db, COLLECTIONS.AUTHORIZED_USERS, fbUser.uid));
+    if (!authSnap.exists()) {
+      setDeactivated(false);
+      setPendingAccess({
+        uid: fbUser.uid,
+        email: fbUser.email ?? '',
+        displayName: fbUser.displayName ?? 'Operator',
+      });
+      setUser(null);
+      setError(null);
+      return;
+    }
+
+    if (authSnap.data()?.enabled === false) {
+      setPendingAccess(null);
+      setDeactivated(true);
+      setUser(null);
+      setError(null);
+      return;
+    }
+
+    setPendingAccess(null);
+    setDeactivated(false);
+
+    const roleSnap = await getDoc(doc(bundle.db, COLLECTIONS.GATE_USER_ROLES, fbUser.uid));
+    const role =
+      (roleSnap.exists() ? parseRole(roleSnap.data()?.role) : null) ??
+      parseRole(authSnap.data()?.role) ??
+      UserRole.WAREHOUSE;
+
+    resetWmsRepository();
+    setUser({
+      uid: fbUser.uid,
+      email: fbUser.email ?? '',
+      displayName: fbUser.displayName ?? 'Operator',
+      role,
+      isMock: false,
+      emailVerified: fbUser.emailVerified,
+    });
+    setError(null);
+    void verifyFirestoreConnection(bundle.db);
+  }, []);
 
   useEffect(() => {
     if (productionBlocker) {
@@ -42,6 +100,7 @@ export function useAuth() {
         // ignore
       }
       setUser(null);
+      setPendingAccess(null);
       setLoading(false);
       setError(productionBlocker);
       return;
@@ -59,6 +118,7 @@ export function useAuth() {
       } catch {
         // ignore
       }
+      setPendingAccess(null);
       setLoading(false);
       return;
     }
@@ -77,6 +137,7 @@ export function useAuth() {
     const unsub = onAuthStateChanged(bundle.auth, async (fbUser) => {
       if (!fbUser) {
         setUser(null);
+        setPendingAccess(null);
         setLoading(false);
         return;
       }
@@ -85,39 +146,18 @@ export function useAuth() {
         setError('Konto Google musi mieć zweryfikowany adres e-mail.');
         await signOut(bundle.auth);
         setUser(null);
+        setPendingAccess(null);
         setLoading(false);
         return;
       }
 
       try {
-        const authSnap = await getDoc(doc(bundle.db, COLLECTIONS.AUTHORIZED_USERS, fbUser.uid));
-        if (authSnap.exists() && authSnap.data()?.enabled === false) {
-          setDeactivated(true);
-          setUser(null);
-          setError(null);
-          return;
-        }
-        setDeactivated(false);
-
-        const roleSnap = await getDoc(doc(bundle.db, COLLECTIONS.GATE_USER_ROLES, fbUser.uid));
-        const rawRole = roleSnap.exists() ? String(roleSnap.data()?.role ?? '') : '';
-        const role = Object.values(UserRole).includes(rawRole as UserRole)
-          ? (rawRole as UserRole)
-          : UserRole.WAREHOUSE;
-
-        setUser({
-          uid: fbUser.uid,
-          email: fbUser.email ?? '',
-          displayName: fbUser.displayName ?? 'Operator',
-          role,
-          isMock: false,
-          emailVerified: fbUser.emailVerified,
-        });
-        setError(null);
+        await verifyAuthorizedProfile(bundle, fbUser);
       } catch (err) {
         safeLog('warn', 'Brak uprawnień do odczytu profilu magazynu', err);
         setDeactivated(false);
-        setError('To konto nie znajduje się na liście uprawnionych operatorów magazynu.');
+        setPendingAccess(null);
+        setError('Nie udało się zweryfikować uprawnień w Firestore (sprawdź reguły i ID bazy).');
         await signOut(bundle.auth);
         setUser(null);
       } finally {
@@ -126,7 +166,24 @@ export function useAuth() {
     });
 
     return () => unsub();
-  }, [configured, devMockRequested, mockAllowed, productionBlocker]);
+  }, [configured, devMockRequested, mockAllowed, productionBlocker, verifyAuthorizedProfile]);
+
+  const recheckAccess = useCallback(async () => {
+    const bundle = getFirebaseBundle();
+    const fbUser = bundle?.auth.currentUser;
+    if (!bundle || !fbUser) return;
+    setCheckingAccess(true);
+    setError(null);
+    try {
+      await fbUser.getIdToken(true);
+      await verifyAuthorizedProfile(bundle, fbUser);
+    } catch (err) {
+      safeLog('warn', 'Błąd ponownego sprawdzania dostępu Firestore', err);
+      setError('Nie udało się odczytać wpisu z Firestore. Sprawdź połączenie i reguły bazy.');
+    } finally {
+      setCheckingAccess(false);
+    }
+  }, [verifyAuthorizedProfile]);
 
   const signInGooglePopup = useCallback(async () => {
     setError(null);
@@ -193,6 +250,9 @@ export function useAuth() {
       // ignore
     }
     resetWmsRepository();
+    resetConnectionCheck();
+    setPendingAccess(null);
+    setDeactivated(false);
     setUser(mockUser);
     setError(null);
   }, []);
@@ -208,7 +268,9 @@ export function useAuth() {
     if (bundle) {
       await signOut(bundle.auth);
     }
+    resetConnectionCheck();
     resetWmsRepository();
+    setPendingAccess(null);
     setUser(null);
   }, [productionBlocker]);
 
@@ -232,6 +294,8 @@ export function useAuth() {
   return {
     user,
     deactivated,
+    pendingAccess,
+    checkingAccess,
     loading,
     error,
     isFirebaseConfigured: configured,
@@ -239,6 +303,7 @@ export function useAuth() {
     signInGooglePopup,
     signInGoogleRedirect,
     enterMockMode,
+    recheckAccess,
     switchMockRole,
     logout: async () => {
       setDeactivated(false);

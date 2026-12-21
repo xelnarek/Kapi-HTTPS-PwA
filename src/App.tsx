@@ -17,6 +17,7 @@ import { loadDraft } from './db/kapiDb';
 import { useAuth } from './features/auth/authHook';
 import { DeactivatedScreen } from './features/auth/DeactivatedScreen';
 import { LoginScreen } from './features/auth/LoginScreen';
+import { PendingAccessScreen } from './features/auth/PendingAccessScreen';
 import { GlobalTabRouter } from './features/global/GlobalTabRouter';
 import { PaczkiTabRouter } from './features/packages/PaczkiTabRouter';
 import { useZebraState } from './features/zebra/useZebraState';
@@ -55,7 +56,7 @@ import { parseAwbInput } from './utils/awbValidator';
 
 export default function App() {
   const auth = useAuth();
-  const repo = useMemo(() => getWmsRepository(), []);
+  const repo = useMemo(() => getWmsRepository(), [auth.user?.uid, auth.user?.isMock]);
 
   const [department, setDepartment] = useState<Department>('PACZKI');
   const [paczkiTab, setPaczkiTab] = useState<PaczkiTab>('SKANUJ');
@@ -223,6 +224,7 @@ export default function App() {
   useHidScanner(Boolean(auth.user) && hidEnabled, handleHidFallback);
 
   if (auth.deactivated) return <DeactivatedScreen onLogout={() => void auth.logout()} />;
+  if (auth.pendingAccess) return <PendingAccessScreen access={auth.pendingAccess} checking={auth.checkingAccess} error={auth.error} onRetry={() => void auth.recheckAccess()} onLogout={() => void auth.logout()} />;
   if (!auth.user) {
     return (
       <LoginScreen
