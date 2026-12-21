@@ -3,7 +3,6 @@ import {
   GoogleAuthProvider,
   getRedirectResult,
   onAuthStateChanged,
-  signInWithPopup,
   signInWithRedirect,
   signOut,
   type User as FirebaseUser,
@@ -197,17 +196,9 @@ export function useAuth() {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     try {
-      await signInWithPopup(bundle.auth, provider);
+      await signInWithRedirect(bundle.auth, provider);
     } catch (err) {
-      const code = (err as { code?: string })?.code ?? '';
-      if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        await signInWithRedirect(bundle.auth, provider);
-        return;
-      }
-      safeLog('warn', 'Nieudane logowanie popup', err);
+      safeLog('warn', 'Nieudane logowanie redirect', err);
       setError('Logowanie zostało przerwane lub zablokowane przez przeglądarkę.');
     }
   }, [productionBlocker]);
