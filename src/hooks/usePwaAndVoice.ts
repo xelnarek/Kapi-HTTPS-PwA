@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import { hasPolishVoice, isTtsMuted, setTtsMuted } from '../utils/feedback';
+import { ensurePersistentStorageOnBoot } from '../utils/storageQuota';
 
 export function usePwaAndVoice(onNotify: (kind: 'info', text: string) => void) {
   const [ttsMuted, setTtsMutedState] = useState<boolean>(() => isTtsMuted());
   const [plVoiceOk, setPlVoiceOk] = useState<boolean>(true);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const swUpdateRef = useRef<(() => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    void ensurePersistentStorageOnBoot();
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;

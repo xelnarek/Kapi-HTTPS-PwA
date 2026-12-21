@@ -18,6 +18,7 @@ import { buildSafeCsv, triggerCsvDownload } from '../../utils/csvSafe';
 import { WarehouseFormatters } from '../../utils/formatters';
 import type { ZebraDraftTarget } from '../zebra/useZebraState';
 import { DatabaseModals } from './DatabaseModals';
+import { DatabasePaginationBar } from './DatabasePaginationBar';
 import { DatabaseSummaryBar } from './DatabaseSummaryBar';
 import { PackageCard } from './PackageCard';
 
@@ -319,6 +320,8 @@ export function DatabaseTab({
           ))}
         </div>
       )}
+
+      <DatabasePaginationBar viewTab={viewTab} packages={packages} onNotify={onNotify} />
 
       <DatabaseModals
         packages={packages}

@@ -1,4 +1,9 @@
-import { isFirebaseConfigured } from '../config/env';
+import {
+  getProductionConfigBlockerReason,
+  isExplicitDevMockRequested,
+  isFirebaseConfigured,
+  isMockModeAllowed,
+} from '../config/env';
 import type {
   AtypicalRecord,
   AtypicalStatus,
@@ -113,7 +118,7 @@ export interface WmsRepository {
   deleteAtypicalRecord(id: string, updatedByUid: string, operatorName: string): Promise<void>;
   saveGateDelivery(input: GateDeliveryInput): Promise<GateMutationResult<GateDelivery>>;
   deleteGateDelivery(deliveryId: string, actorUid: string, userRole: UserRole): Promise<GateMutationResult>;
-  approveDeliveryExportReport(deliveryId: string, reportRef: string, actorUid: string): Promise<GateMutationResult<GateDelivery>>;
+  approveDeliveryExportReport(deliveryId: string, reportRef: string, actorUid: string, userRole?: UserRole): Promise<GateMutationResult<GateDelivery>>;
   closeDeliveryForming(deliveryId: string, actorUid: string): Promise<GateMutationResult<GateDelivery>>;
   saveGateUnits(inputs: GateUnitInput[]): Promise<GateMutationResult<GateUnit[]>>;
   deleteGateUnit(unitId: string, actorUid: string, userRole: UserRole): Promise<GateMutationResult>;
@@ -141,15 +146,30 @@ export interface WmsRepository {
   purgeExpiredKartotekaPhotos(actorUid: string, userRole: UserRole): Promise<GateMutationResult<number>>;
   undoLastScan(operatorName: string): Promise<PackageRecord | null>;
   loadArchivedPackages(afterUpdatedAt: number | null): Promise<PackageRecord[]>;
+  loadOlderPackages?(afterUpdatedAt: number | null): Promise<PackageRecord[]>;
+  loadOlderAtypicalRecords?(afterUpdatedAt: number | null): Promise<AtypicalRecord[]>;
+  loadOlderGateDeliveries?(afterUpdatedAt: number | null): Promise<GateDelivery[]>;
+  loadOlderGateUnits?(afterUpdatedAt: number | null): Promise<GateUnit[]>;
   refreshGateData?(): Promise<void>;
   dispose(): void;
 }
 
 let activeRepository: WmsRepository | null = null;
 
+export function selectRepositoryMode(): 'FIREBASE' | 'MOCK' {
+  const blocker = getProductionConfigBlockerReason();
+  if (blocker) {
+    throw new Error(blocker);
+  }
+  if (isExplicitDevMockRequested() && isMockModeAllowed()) {
+    return 'MOCK';
+  }
+  return isFirebaseConfigured() ? 'FIREBASE' : 'MOCK';
+}
+
 export function getWmsRepository(): WmsRepository {
   if (!activeRepository) {
-    activeRepository = isFirebaseConfigured() ? new FirebaseAdapter() : new MockAdapter();
+    activeRepository = selectRepositoryMode() === 'FIREBASE' ? new FirebaseAdapter() : new MockAdapter();
   }
   return activeRepository;
 }

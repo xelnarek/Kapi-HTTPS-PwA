@@ -2,6 +2,9 @@ import { deleteDoc, doc, serverTimestamp, setDoc, Timestamp } from 'firebase/fir
 import { COLLECTIONS } from '../config/constants';
 import { getFirebaseBundle } from '../config/firebase';
 import { SyncOpType, type SyncOutboxItem } from '../types/sync';
+import { buildFirestoreErrorInfo, OperationType } from '../utils/firestoreErrors';
+import { safeLog } from '../config/env';
+import { clearCollectionRemote } from './firebasePagination';
 
 const FORBIDDEN_AUDIT_PII_KEYS = ['email', 'phone', 'pesel', 'driverName', 'notes'] as const;
 
@@ -108,9 +111,25 @@ export async function pushFirebaseOutboxItem(item: SyncOutboxItem): Promise<{
       await deleteDoc(ref);
       return { ok: true };
     }
-    return { ok: true };
+    if (item.opType === SyncOpType.CLEAR_COLLECTION) {
+      const clearedAtMs =
+        toMillis((item.payload as { clearedAt?: unknown } | undefined)?.clearedAt) ?? item.createdAt;
+      const res = await clearCollectionRemote(bundle.db, item.entityType, clearedAtMs);
+      if (!res.ok) {
+        return {
+          ok: false,
+          errorCode: res.errorCode ?? 'transient',
+          errorMessage: res.errorMessage ?? 'Błąd czyszczenia kolekcji w chmurze.',
+        };
+      }
+      return { ok: true };
+    }
+    return { ok: false, errorCode: 'transient', errorMessage: `Nieobsługiwany typ operacji: ${String(item.opType)}` };
   } catch (err) {
     const code = (err as { code?: string })?.code ?? '';
+    const op = item.opType === SyncOpType.DELETE ? OperationType.DELETE : OperationType.WRITE;
+    const info = buildFirestoreErrorInfo(err, op, `${item.entityType}/${item.entityKey}`);
+    safeLog('warn', 'Błąd synchronizacji Firestore', info);
     if (code === 'unauthenticated' || code === 'permission-denied') {
       return { ok: false, errorCode: code, errorMessage: 'Brak uprawnień — odświeżam sesję.' };
     }

@@ -26,6 +26,7 @@ import {
 } from './reportAnalytics';
 import { ReportCharts } from './ReportCharts';
 import { ReportPrintView } from './ReportPrintView';
+import { FullBackupModal } from './FullBackupModal';
 
 interface ReportTabProps {
   packages: PackageRecord[];
@@ -67,6 +68,7 @@ export function ReportTab({
 
   const [backupPreview, setBackupPreview] = useState<BackupPreviewResult | null>(null);
   const [importMode, setImportMode] = useState<'MERGE' | 'UPDATE'>('MERGE');
+  const [fullBackupOpen, setFullBackupOpen] = useState(false);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
 
   const filtered = useMemo(
@@ -289,6 +291,14 @@ export function ReportTab({
               Raport przekazania zmiany
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setFullBackupOpen(true)}
+            className="w-full min-h-[42px] px-3 rounded-xl bg-[#1B222C] border border-[#313E50] hover:border-[#6B9EC8] text-[12px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-2"
+          >
+            <FileJson className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+            Pełna kopia WMS v2 (9 domen)
+          </button>
           <input
             ref={jsonInputRef}
             type="file"
@@ -374,6 +384,12 @@ export function ReportTab({
           </button>
         </div>
       )}
+      <FullBackupModal
+        open={fullBackupOpen}
+        onClose={() => setFullBackupOpen(false)}
+        onImported={async () => { window.location.reload(); }}
+        onNotify={onNotify}
+      />
     </>
   );
 }

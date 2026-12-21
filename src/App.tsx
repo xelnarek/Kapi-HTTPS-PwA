@@ -10,6 +10,7 @@ import {
   TITLES_GLOBAL,
   TITLES_PACZKI,
 } from './config/appDefaults';
+import { isMockModeAllowed } from './config/env';
 import { DRAFT_KEYS } from './config/constants';
 import { loadDevicePrefs, saveDevicePrefs, subscribeDevicePrefs } from './config/devicePrefs';
 import { loadDraft } from './db/kapiDb';
@@ -122,9 +123,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!auth.isFirebaseConfigured && !auth.user) {
+    if (isMockModeAllowed() && !auth.user) {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') {
+      if (params.get('autostart') === '1' || params.get('mock') === '1') {
         if (params.get('dept') === 'global') setDepartment('GLOBAL');
         auth.enterMockMode();
       }
@@ -227,6 +228,7 @@ export default function App() {
       <LoginScreen
         selectedDepartment={department}
         isFirebaseConfigured={auth.isFirebaseConfigured}
+        isMockAllowed={auth.isMockAllowed}
         loading={auth.loading}
         error={auth.error}
         onSelectDepartment={setDepartment}
@@ -332,7 +334,7 @@ export default function App() {
               zebraOnline: zebra.bridgeOnline,
               zebraQueuedCount: zebra.queuedCount,
               updateAvailable: pwa.updateAvailable,
-              isMockMode: !auth.isFirebaseConfigured && currentUser.isMock,
+              isMockMode: currentUser.isMock,
               onSwitchMockRole: auth.switchMockRole,
               onOpenDeadLetters: () => setDeadLettersOpen(true),
               onCheckSwUpdate: pwa.applyOrCheckUpdate,
@@ -373,7 +375,7 @@ export default function App() {
         }}
         printerStatus={printerStatus}
         zebra={zebra}
-        isMockMode={!auth.isFirebaseConfigured && currentUser.isMock}
+        isMockMode={currentUser.isMock}
         hidEnabled={hidEnabled}
         onToggleHid={handleToggleHid}
         activeRole={currentUser.role}

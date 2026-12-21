@@ -99,6 +99,13 @@ export interface BridgeRequestResult {
   ok: boolean;
   status?: number;
   error?: string;
+  hostStatus?: {
+    online: boolean;
+    paused?: boolean;
+    paperOut?: boolean;
+    ribbonOut?: boolean;
+    headUp?: boolean;
+  };
 }
 
 export async function pingZebraBridge(rawUrl: string): Promise<BridgeRequestResult> {
@@ -116,8 +123,9 @@ export async function pingZebraBridge(rawUrl: string): Promise<BridgeRequestResu
       redirect: 'error',
       signal: controller.signal,
     });
+    const body = (await res.json().catch(() => null)) as { status?: BridgeRequestResult['hostStatus'] } | null;
     if (res.status >= 200 && res.status < 300) {
-      return { ok: true, status: res.status };
+      return { ok: true, status: res.status, hostStatus: body?.status };
     }
     return { ok: false, status: res.status, error: `Mostek odpowiedział statusem HTTP ${res.status}.` };
   } catch (err) {

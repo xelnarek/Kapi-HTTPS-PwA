@@ -1,6 +1,8 @@
-import { useState } from 'react';
-import { Clock, Inbox, Mail, Server, Settings2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Clock, Inbox, Mail, RefreshCw, Server, Settings2, X } from 'lucide-react';
+import { fetchServerImapEmails, fetchServerMailStatus, type ServerMailStatus } from '../../../services/ocrApiClient';
 import { PackageStatus } from '../../../types/packages';
+import type { ParsedAwbResult } from '../../../utils/awbValidator';
 
 const IMAP_META_KEY = 'kapi_imap_meta_v1';
 
@@ -42,6 +44,7 @@ interface MailImportCardProps {
   busy: boolean;
   onChangeStatus: (st: PackageStatus) => void;
   onPickEml: (target: 'BUFFER' | 'DB') => void;
+  onServerMailAwbs?: (awbs: ParsedAwbResult[], target: 'BUFFER' | 'DB') => void;
   onNotify: (kind: 'ok' | 'warn' | 'err' | 'info', text: string) => void;
 }
 
@@ -50,10 +53,37 @@ export function MailImportCard({
   busy,
   onChangeStatus,
   onPickEml,
+  onServerMailAwbs,
   onNotify,
 }: MailImportCardProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [meta, setMeta] = useState<ImapMetaPrefs>(() => loadImapMeta());
+  const [serverStatus, setServerStatus] = useState<ServerMailStatus | null>(null);
+  const [fetchingImap, setFetchingImap] = useState(false);
+
+  useEffect(() => {
+    void fetchServerMailStatus().then((st) => {
+      if (st) setServerStatus(st);
+    });
+  }, []);
+
+  const handleFetchServerImap = async () => {
+    setFetchingImap(true);
+    try {
+      const res = await fetchServerImapEmails(meta.subjectFilter);
+      if (!res.ok) {
+        onNotify('warn', res.error ?? 'Nie udało się pobrać wiadomości IMAP.');
+        return;
+      }
+      if (res.awbs.length === 0) {
+        onNotify('info', `Przeskanowano ${res.messagesCount} wiadomości IMAP — brak nowych AWB.`);
+        return;
+      }
+      onServerMailAwbs?.(res.awbs, 'BUFFER');
+    } finally {
+      setFetchingImap(false);
+    }
+  };
 
   const handleSaveMeta = () => {
     try {
@@ -62,7 +92,7 @@ export function MailImportCard({
       // ignore
     }
     setModalOpen(false);
-    onNotify('info', 'Zapisano parametry skrzynki (bez hasła). Odbiór bezpośredni IMAP wymaga proxy backendu.');
+    onNotify('info', 'Zapisano filtr skrzynki (bez haseł w przeglądarce — poświadczenia są po stronie serwera).');
   };
 
   const applyPreset = (preset: ImapMetaPrefs['preset']) => {
@@ -84,19 +114,31 @@ export function MailImportCard({
               Import z poczty (.eml / IMAP)
             </h3>
           </div>
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="min-h-[34px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[11px] font-semibold text-[#97A3B4] hover:text-[#E3E8EF] flex items-center gap-1 shrink-0"
-          >
-            <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Serwer</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={busy || fetchingImap}
+              onClick={() => void handleFetchServerImap()}
+              className="min-h-[34px] px-2.5 rounded-lg bg-[#1B222C] border border-[#6B9EC8]/60 text-[11px] font-semibold text-[#E3E8EF] flex items-center gap-1 disabled:opacity-45"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[#6B9EC8] ${fetchingImap ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>IMAP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="min-h-[34px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[11px] font-semibold text-[#97A3B4] hover:text-[#E3E8EF] flex items-center gap-1"
+            >
+              <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Serwer</span>
+            </button>
+          </div>
         </div>
 
         <p className="text-[11px] text-[#8896AA] leading-snug">
-          {meta.login ? `${meta.login} (${meta.host}:${meta.port})` : `${meta.host}:${meta.port}`} ·{' '}
-          Bezpośredni IMAP (TCP 993) wymaga workera/Cloud Function — w przeglądarce użyj pliku <strong className="text-[#E3E8EF]">.eml</strong>.
+          {serverStatus?.imapConfigured
+            ? `IMAP TLS 993 skonfigurowany na serwerze (${serverStatus.imapHost}).`
+            : `${meta.host}:${meta.port} · Brak zmiennych IMAP_* na serwerze — użyj przycisku IMAP po ich ustawieniu lub wczytaj plik .eml.`}
         </p>
 
         <div className="grid grid-cols-2 gap-1.5">

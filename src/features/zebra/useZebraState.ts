@@ -110,7 +110,18 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
         const res = await pingZebraBridge(url);
         setBridgeOnline(res.ok);
         if (res.ok) {
-          onToast('Mostek Zebra LAN odpowiada poprawnie (online).', 'info');
+          const hs = res.hostStatus;
+          if (hs?.paperOut || hs?.ribbonOut || hs?.headUp || hs?.paused) {
+            const flags = [
+              hs.paperOut ? 'brak papieru' : '',
+              hs.ribbonOut ? 'brak taśmy' : '',
+              hs.headUp ? 'głowica otwarta' : '',
+              hs.paused ? 'pauza' : '',
+            ].filter(Boolean).join(', ');
+            onToast(`Mostek Zebra online — ostrzeżenie drukarki: ${flags}.`, 'warning');
+          } else {
+            onToast('Mostek Zebra LAN odpowiada poprawnie (online).', 'info');
+          }
         } else {
           onToast(res.error ?? 'Mostek LAN offline.', 'warning');
         }

@@ -3,7 +3,7 @@ import { Clock, Download, Image as ImageIcon, Pencil, Plus, Search, Trash2 } fro
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import type { ToastMessage } from '../../../components/ToastBanner';
 import { canRoleDelete, UserRole } from '../../../config/roles';
-import type { AtypicalUpsertInput } from '../../../services/repository';
+import { getWmsRepository, type AtypicalUpsertInput } from '../../../services/repository';
 import {
   ATYPICAL_STATUSES,
   ATYPICAL_STATUS_LABELS,
@@ -241,6 +241,21 @@ export function T1Tab({ records, uid, userRole, operatorName, onSave, onBatchSav
           })}
         </div>
       )}
+
+      <div className="pt-1 flex justify-center">
+        <button
+          type="button"
+          onClick={() => {
+            const oldest = records.length > 0 ? Math.min(...records.map((r) => r.updatedAt)) : null;
+            void getWmsRepository().loadOlderAtypicalRecords?.(oldest).then((loaded) => {
+              onNotify('info', loaded.length > 0 ? `Dociągnięto ${loaded.length} starszych wpisów T1/MRN.` : 'Brak starszych wpisów T1/MRN.');
+            });
+          }}
+          className="min-h-[38px] px-3.5 rounded-xl bg-[#141920] border border-[#313E50] text-[12px] font-semibold text-[#6B9EC8]"
+        >
+          Załaduj starsze wpisy T1/MRN
+        </button>
+      </div>
 
       <T1FormModal
         open={formOpen}

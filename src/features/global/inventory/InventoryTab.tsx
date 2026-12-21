@@ -56,6 +56,7 @@ interface InventoryTabProps {
     patch: { location?: string; status?: GateUnitStatus; isDamaged?: boolean; damageNote?: string; blockReason?: string };
     reason?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
+  onLoadOlderUnits?: (afterUpdatedAt: number | null) => Promise<number>;
   onPrintUnit: (target: ZebraDraftTarget) => void;
   onToast: (msg: string, tone?: 'info' | 'warning' | 'danger') => void;
 }
@@ -332,6 +333,23 @@ export function InventoryTab(props: InventoryTabProps) {
                   );
                 })}
               </ul>
+            )}
+            {props.onLoadOlderUnits && (
+              <div className="pt-1 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nonDemo = units.filter((u) => !u.isDemoOrTest);
+                    const oldest = nonDemo.length > 0 ? Math.min(...nonDemo.map((u) => u.updatedAt)) : null;
+                    void props.onLoadOlderUnits?.(oldest).then((cnt) => {
+                      props.onToast(cnt > 0 ? `Dociągnięto ${cnt} starszych palet.` : 'Brak starszych palet.', 'info');
+                    });
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-[#141920] border border-[#313E50] text-[12px] font-semibold text-[#6B9EC8]"
+                >
+                  Załaduj starsze palety
+                </button>
+              </div>
             )}
           </div>
         )}

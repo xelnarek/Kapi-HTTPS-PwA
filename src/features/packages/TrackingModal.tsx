@@ -14,6 +14,9 @@ export function buildSafeTrackingUrls(rawAwb: string): {
   cleanAwb: string;
   dhlUrl: string | null;
   fedexUrl: string | null;
+  dpdUrl: string | null;
+  glsUrl: string | null;
+  inpostUrl: string | null;
   error?: string;
 } {
   const cleanAwb = cleanAwbToken(rawAwb);
@@ -23,6 +26,9 @@ export function buildSafeTrackingUrls(rawAwb: string): {
       cleanAwb,
       dhlUrl: null,
       fedexUrl: null,
+      dpdUrl: null,
+      glsUrl: null,
+      inpostUrl: null,
       error: 'Numer AWB zawiera niedozwolone znaki lub jest za krótki (dozwolone: A-Z, 0-9).',
     };
   }
@@ -32,6 +38,9 @@ export function buildSafeTrackingUrls(rawAwb: string): {
     cleanAwb,
     dhlUrl: `https://www.dhl.com/pl-pl/home/tracking.html?tracking-id=${encoded}`,
     fedexUrl: `https://www.fedex.com/fedextrack/?trknbr=${encoded}`,
+    dpdUrl: `https://tracktrace.dpd.com.pl/parcelDetails?typ=1&p1=${encoded}`,
+    glsUrl: `https://gls-group.com/PL/pl/sledzenie-paczek?match=${encoded}`,
+    inpostUrl: `https://inpost.pl/sledzenie-przesylek?number=${encoded}`,
   };
 }
 
@@ -48,6 +57,16 @@ export function TrackingModal({ awb, onClose, onNotify }: TrackingModalProps) {
       onNotify('warn', 'Nie udało się skopiować numeru AWB.');
     }
   };
+
+  const links = res.valid
+    ? [
+        { label: 'Śledź w DHL', url: res.dhlUrl },
+        { label: 'Śledź w FedEx', url: res.fedexUrl },
+        { label: 'Śledź w DPD', url: res.dpdUrl },
+        { label: 'Śledź w GLS', url: res.glsUrl },
+        { label: 'Śledź w InPost', url: res.inpostUrl },
+      ].filter((l): l is { label: string; url: string } => Boolean(l.url))
+    : [];
 
   return (
     <div
@@ -89,30 +108,24 @@ export function TrackingModal({ awb, onClose, onNotify }: TrackingModalProps) {
           </button>
         </div>
 
-        {!res.valid || !res.dhlUrl || !res.fedexUrl ? (
+        {!res.valid || links.length === 0 ? (
           <div className="rounded-xl bg-[#E06C6C]/10 border border-[#E06C6C]/40 p-3 text-[12px] text-[#E06C6C]">
             {res.error}
           </div>
         ) : (
           <div className="space-y-2">
-            <a
-              href={res.dhlUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#141920] border border-[#313E50] hover:border-[#6B9EC8] text-[13px] font-semibold text-[#E3E8EF] flex items-center justify-between gap-2 transition-colors"
-            >
-              <span>Śledź w DHL</span>
-              <ExternalLink className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-            </a>
-            <a
-              href={res.fedexUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#141920] border border-[#313E50] hover:border-[#6B9EC8] text-[13px] font-semibold text-[#E3E8EF] flex items-center justify-between gap-2 transition-colors"
-            >
-              <span>Śledź w FedEx</span>
-              <ExternalLink className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-            </a>
+            {links.map((item) => (
+              <a
+                key={item.label}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#141920] border border-[#313E50] hover:border-[#6B9EC8] text-[13px] font-semibold text-[#E3E8EF] flex items-center justify-between gap-2 transition-colors"
+              >
+                <span>{item.label}</span>
+                <ExternalLink className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+              </a>
+            ))}
           </div>
         )}
 

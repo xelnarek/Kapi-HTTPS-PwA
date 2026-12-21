@@ -9,22 +9,45 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { COLLECTIONS } from '../../config/constants';
-import { isFirebaseConfigured, safeLog } from '../../config/env';
+import {
+  getProductionConfigBlockerReason,
+  isExplicitDevMockRequested,
+  isFirebaseConfigured,
+  isMockModeAllowed,
+  safeLog,
+} from '../../config/env';
 import { getFirebaseBundle } from '../../config/firebase';
 import { UserRole } from '../../config/roles';
+import { resetWmsRepository } from '../../services/repository';
 import type { AuthenticatedUser } from '../../types/auth';
 
 const MOCK_SESSION_KEY = 'kapi_mock_session_v1';
 
 export function useAuth() {
   const configured = isFirebaseConfigured();
+  const mockAllowed = isMockModeAllowed();
+  const productionBlocker = getProductionConfigBlockerReason();
+  const devMockRequested = isExplicitDevMockRequested();
+
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [deactivated, setDeactivated] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(configured);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(configured && !devMockRequested);
+  const [error, setError] = useState<string | null>(productionBlocker);
 
   useEffect(() => {
-    if (!configured) {
+    if (productionBlocker) {
+      try {
+        localStorage.removeItem(MOCK_SESSION_KEY);
+      } catch {
+        // ignore
+      }
+      setUser(null);
+      setLoading(false);
+      setError(productionBlocker);
+      return;
+    }
+
+    if ((!configured || devMockRequested) && mockAllowed) {
       try {
         const raw = localStorage.getItem(MOCK_SESSION_KEY);
         if (raw) {
@@ -103,13 +126,15 @@ export function useAuth() {
     });
 
     return () => unsub();
-  }, [configured]);
+  }, [configured, devMockRequested, mockAllowed, productionBlocker]);
 
   const signInGooglePopup = useCallback(async () => {
     setError(null);
     const bundle = getFirebaseBundle();
     if (!bundle) {
-      setError('Brak konfiguracji środowiska — użyj trybu podglądu mock.');
+      setError(
+        productionBlocker ?? 'Brak konfiguracji środowiska Firebase — logowanie Google jest niedostępne.',
+      );
       return;
     }
     const provider = new GoogleAuthProvider();
@@ -128,13 +153,15 @@ export function useAuth() {
       safeLog('warn', 'Nieudane logowanie popup', err);
       setError('Logowanie zostało przerwane lub zablokowane przez przeglądarkę.');
     }
-  }, []);
+  }, [productionBlocker]);
 
   const signInGoogleRedirect = useCallback(async () => {
     setError(null);
     const bundle = getFirebaseBundle();
     if (!bundle) {
-      setError('Brak konfiguracji środowiska — użyj trybu podglądu mock.');
+      setError(
+        productionBlocker ?? 'Brak konfiguracji środowiska Firebase — logowanie Google jest niedostępne.',
+      );
       return;
     }
     const provider = new GoogleAuthProvider();
@@ -145,9 +172,13 @@ export function useAuth() {
       safeLog('warn', 'Nieudane logowanie redirect', err);
       setError('Nie udało się otworzyć logowania w przeglądarce.');
     }
-  }, []);
+  }, [productionBlocker]);
 
   const enterMockMode = useCallback(() => {
+    if (!isMockModeAllowed()) {
+      setError('Tryb podglądu lokalnego jest wyłączony w kompilacji produkcyjnej.');
+      return;
+    }
     const mockUser: AuthenticatedUser = {
       uid: 'mock-operator-1',
       email: 'podglad@lokalny.wms',
@@ -161,12 +192,13 @@ export function useAuth() {
     } catch {
       // ignore
     }
+    resetWmsRepository();
     setUser(mockUser);
     setError(null);
   }, []);
 
   const logout = useCallback(async () => {
-    setError(null);
+    setError(productionBlocker);
     try {
       localStorage.removeItem(MOCK_SESSION_KEY);
     } catch {
@@ -176,12 +208,13 @@ export function useAuth() {
     if (bundle) {
       await signOut(bundle.auth);
     }
+    resetWmsRepository();
     setUser(null);
-  }, []);
+  }, [productionBlocker]);
 
   const switchMockRole = useCallback(
     (nextRole: UserRole) => {
-      if (configured) return;
+      if (!isMockModeAllowed()) return;
       setUser((prev) => {
         if (!prev || !prev.isMock) return prev;
         const next: AuthenticatedUser = { ...prev, role: nextRole };
@@ -193,7 +226,7 @@ export function useAuth() {
         return next;
       });
     },
-    [configured],
+    [],
   );
 
   return {
@@ -202,6 +235,7 @@ export function useAuth() {
     loading,
     error,
     isFirebaseConfigured: configured,
+    isMockAllowed: mockAllowed,
     signInGooglePopup,
     signInGoogleRedirect,
     enterMockMode,

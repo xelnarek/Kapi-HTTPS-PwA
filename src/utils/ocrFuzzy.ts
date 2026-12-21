@@ -5,6 +5,9 @@ export interface CarrierScoreResult {
   confidence: number;
   pointsDhl: number;
   pointsFedex: number;
+  pointsDpd: number;
+  pointsGls: number;
+  pointsInpost: number;
   isGs1Dhl: boolean;
 }
 
@@ -20,6 +23,10 @@ export interface OcrCandidateScore {
 
 const DHL_SIGNAL_RE = /\b(DHL|JJD|EXPRESS)\b/i;
 const FEDEX_SIGNAL_RE = /\b(FEDEX|FDX)\b|TRK#/i;
+const DPD_SIGNAL_RE = /\b(DPD|CHRONOPOST)\b/i;
+const GLS_SIGNAL_RE = /\b(GLS)\b/i;
+const INPOST_SIGNAL_RE = /\b(INPOST|PACZKOMAT)\b/i;
+
 const SECTOR_STOPWORDS = new Set([
   'ZOSTAJE',
   'MAGAZYN',
@@ -28,6 +35,9 @@ const SECTOR_STOPWORDS = new Set([
   'WYDANO',
   'DHL',
   'FEDEX',
+  'DPD',
+  'GLS',
+  'INPOST',
   'INNE',
   'BRAK',
   'NONE',
@@ -52,9 +62,8 @@ export function repairOcrAwbToken(rawToken: string): string {
   if (!cleaned) return '';
   const hasJjd = cleaned.startsWith('JJD');
   const body = hasJjd ? cleaned.slice(3) : cleaned;
-  // Naprawiaj tylko jesli po naprawie body bedzie czysto cyfrowe (min 8 cyfr)
   const repairedBody = body.replace(/O/g, '0').replace(/I/g, '1').replace(/B/g, '8');
-  if (/^\d{8,22}$/.test(repairedBody)) {
+  if (/^\d{8,24}$/.test(repairedBody)) {
     return hasJjd ? `JJD${repairedBody}` : repairedBody;
   }
   return cleaned;
@@ -65,7 +74,10 @@ export function repairOcrAwbToken(rawToken: string): string {
  * - GS1 00/01/0034 (18-22 cyfr) ZAWSZE jako DHL w pierwszej kolejnosci
  * - DHL: sygnaly DHL/JJD/EXPRESS (+2), 10 cyfr (+1)
  * - FedEx: sygnaly FEDEX/FDX/TRK# (+2), 12 lub 15 cyfr (+1)
- * - confidence = min(0.99, 0.55 + pts * 0.14), remis => DHL (0.6)
+ * - DPD: sygnaly DPD/CHRONOPOST (+2), 14 znakow alfanumerycznych lub 14 cyfr (0[2-9]...) (+1)
+ * - GLS: sygnal GLS (+2), 11 cyfr (+1)
+ * - InPost: sygnaly INPOST/PACZKOMAT (+2), 24 cyfry (+1)
+ * - confidence = min(0.99, 0.55 + pts * 0.14), remis DHL/FedEx => DHL (0.6)
  */
 export function scoreCarrierForToken(token: string, context = ''): CarrierScoreResult {
   const cleaned = repairOcrAwbToken(token);
@@ -77,12 +89,18 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
       confidence: 0.99,
       pointsDhl: 3,
       pointsFedex: 0,
+      pointsDpd: 0,
+      pointsGls: 0,
+      pointsInpost: 0,
       isGs1Dhl: true,
     };
   }
 
   let pointsDhl = 0;
   let pointsFedex = 0;
+  let pointsDpd = 0;
+  let pointsGls = 0;
+  let pointsInpost = 0;
 
   if (DHL_SIGNAL_RE.test(full) || cleaned.startsWith('JJD')) pointsDhl += 2;
   if (/^\d{10}$/.test(cleaned)) pointsDhl += 1;
@@ -90,13 +108,26 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
   if (FEDEX_SIGNAL_RE.test(full)) pointsFedex += 2;
   if (/^\d{12}$/.test(cleaned) || /^\d{15}$/.test(cleaned)) pointsFedex += 1;
 
-  if (pointsDhl === 0 && pointsFedex === 0) {
+  if (DPD_SIGNAL_RE.test(full)) pointsDpd += 2;
+  if (/^(?:\d{13}[A-Z]|\d{12}[A-Z][A-Z0-9]|0[2-9]\d{12})$/.test(cleaned)) pointsDpd += 1;
+
+  if (GLS_SIGNAL_RE.test(full)) pointsGls += 2;
+  if (/^\d{11}$/.test(cleaned)) pointsGls += 1;
+
+  if (INPOST_SIGNAL_RE.test(full)) pointsInpost += 2;
+  if (/^\d{24}$/.test(cleaned)) pointsInpost += 1;
+
+  const total = pointsDhl + pointsFedex + pointsDpd + pointsGls + pointsInpost;
+  if (total === 0) {
     if (/^\d{14}$/.test(cleaned) || /^\d{20}$/.test(cleaned) || /^\d{22}$/.test(cleaned)) {
       return {
         carrier: PackageCarrier.FEDEX,
         confidence: 0.69,
         pointsDhl: 0,
         pointsFedex: 1,
+        pointsDpd: 0,
+        pointsGls: 0,
+        pointsInpost: 0,
         isGs1Dhl: false,
       };
     }
@@ -105,35 +136,42 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
       confidence: 0.55,
       pointsDhl: 0,
       pointsFedex: 0,
+      pointsDpd: 0,
+      pointsGls: 0,
+      pointsInpost: 0,
       isGs1Dhl: false,
     };
   }
 
-  if (pointsDhl === pointsFedex) {
+  const maxPts = Math.max(pointsDhl, pointsFedex, pointsDpd, pointsGls, pointsInpost);
+  const tiedCount = [pointsDhl, pointsFedex, pointsDpd, pointsGls, pointsInpost].filter((p) => p === maxPts).length;
+
+  let winner = PackageCarrier.INNE;
+  if (pointsDhl === maxPts && tiedCount > 1) {
     return {
       carrier: PackageCarrier.DHL,
       confidence: 0.6,
       pointsDhl,
       pointsFedex,
+      pointsDpd,
+      pointsGls,
+      pointsInpost,
       isGs1Dhl: false,
     };
-  }
-
-  if (pointsDhl > pointsFedex) {
-    return {
-      carrier: PackageCarrier.DHL,
-      confidence: Math.min(0.99, 0.55 + pointsDhl * 0.14),
-      pointsDhl,
-      pointsFedex,
-      isGs1Dhl: false,
-    };
-  }
+  } else if (pointsDhl === maxPts) winner = PackageCarrier.DHL;
+  else if (pointsFedex === maxPts) winner = PackageCarrier.FEDEX;
+  else if (pointsDpd === maxPts) winner = PackageCarrier.DPD;
+  else if (pointsGls === maxPts) winner = PackageCarrier.GLS;
+  else if (pointsInpost === maxPts) winner = PackageCarrier.INPOST;
 
   return {
-    carrier: PackageCarrier.FEDEX,
-    confidence: Math.min(0.99, 0.55 + pointsFedex * 0.14),
+    carrier: winner,
+    confidence: Math.min(0.99, 0.55 + maxPts * 0.14),
     pointsDhl,
     pointsFedex,
+    pointsDpd,
+    pointsGls,
+    pointsInpost,
     isGs1Dhl: false,
   };
 }
@@ -148,7 +186,12 @@ export function scoreOcrCandidate(
     score = 96;
   } else if (opts.carrier === PackageCarrier.DHL) {
     score = 92;
-  } else if (opts.carrier === PackageCarrier.FEDEX) {
+  } else if (
+    opts.carrier === PackageCarrier.FEDEX ||
+    opts.carrier === PackageCarrier.DPD ||
+    opts.carrier === PackageCarrier.GLS ||
+    opts.carrier === PackageCarrier.INPOST
+  ) {
     score = 88;
   } else if (cleaned.length >= 10) {
     score = 55;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight, FileCheck2, Flame, Plus, Search } from 'lucide-react';
-import type { UserRole } from '../../../config/roles';
+import { canManageDeliveries, type UserRole } from '../../../config/roles';
 import type { GateDeliveryInput, GateUnitInput } from '../../../services/gateCrudHelper';
 import { findDuplicateBookingDeliveries } from '../../../services/gateDossierActions';
 import { isExportMissingReport } from '../../../services/gateSelectors';
@@ -39,6 +39,7 @@ interface DeliveriesTabProps {
   onDeleteUnit: (unitId: string) => Promise<{ ok: boolean; error?: string }>;
   onApproveReport: (deliveryId: string, ref: string) => Promise<{ ok: boolean; error?: string }>;
   onCloseForming: (deliveryId: string) => Promise<{ ok: boolean; error?: string }>;
+  onLoadOlderDeliveries?: (afterUpdatedAt: number | null) => Promise<number>;
   onPrintUnit: (target: ZebraDraftTarget) => void;
   onToast: (msg: string, tone?: 'info' | 'warning' | 'danger') => void;
 }
@@ -54,7 +55,8 @@ const FILTERS: Array<{ id: DeliveryFilter; label: string }> = [
 ];
 
 export function DeliveriesTab(props: DeliveriesTabProps) {
-  const { deliveries, units, initialSelectedDeliveryId, onClearInitialDelivery } = props;
+  const { deliveries, units, initialSelectedDeliveryId, onClearInitialDelivery, userRole } = props;
+  const canEditDeliveries = canManageDeliveries(userRole);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<DeliveryFilter>('ALL');
   const [hideTest, setHideTest] = useState(true);
@@ -114,11 +116,17 @@ export function DeliveriesTab(props: DeliveriesTabProps) {
         </div>
         <button
           type="button"
+          disabled={!canEditDeliveries}
+          title={canEditDeliveries ? 'Utwórz nową dostawę' : 'Wymaga roli Biura, Kierownika lub Administratora'}
           onClick={() => {
+            if (!canEditDeliveries) {
+              props.onToast('Tworzenie dostaw wymaga roli Biura, Kierownika lub Administratora.', 'warning');
+              return;
+            }
             setEditing(null);
             setFormOpen(true);
           }}
-          className="min-h-[44px] px-3.5 rounded-xl bg-[#6B9EC8] text-[#0B0E12] text-[13px] font-bold flex items-center gap-1.5 shrink-0"
+          className="min-h-[44px] px-3.5 rounded-xl bg-[#6B9EC8] text-[#0B0E12] text-[13px] font-bold flex items-center gap-1.5 shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>Nowa dostawa</span>
@@ -222,6 +230,24 @@ export function DeliveriesTab(props: DeliveriesTabProps) {
             );
           })}
         </ul>
+      )}
+
+      {props.onLoadOlderDeliveries && (
+        <div className="pt-1 flex justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              const nonDemo = deliveries.filter((d) => !d.isDemoOrTest);
+              const oldest = nonDemo.length > 0 ? Math.min(...nonDemo.map((d) => d.updatedAt)) : null;
+              void props.onLoadOlderDeliveries?.(oldest).then((cnt) => {
+                props.onToast(cnt > 0 ? `Dociągnięto ${cnt} starszych dostaw.` : 'Brak starszych dostaw.', 'info');
+              });
+            }}
+            className="min-h-[38px] px-3.5 rounded-xl bg-[#141920] border border-[#313E50] text-[12px] font-semibold text-[#6B9EC8]"
+          >
+            Załaduj starsze dostawy
+          </button>
+        </div>
       )}
 
       <DeliveryDetailDrawer

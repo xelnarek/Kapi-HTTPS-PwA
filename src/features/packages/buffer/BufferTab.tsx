@@ -317,6 +317,7 @@ export function BufferTab({ packages, uid, operatorName, onCommit, onNotify }: B
         busy={busySource === 'EML'}
         onChangeStatus={setDefaultStatus}
         onPickEml={(target) => { emlTargetRef.current = target; emlInputRef.current?.click(); }}
+        onServerMailAwbs={(awbs, target) => void saveDirectOrBuffer(parseBatchLines(awbs.map((r) => r.awb).join('\n'), existingDbAwbs, defaultSector, defaultStatus), 'IMAP TLS', target)}
         onNotify={onNotify}
       />
 

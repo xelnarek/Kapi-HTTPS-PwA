@@ -7,6 +7,9 @@ export enum PackageStatus {
 export enum PackageCarrier {
   DHL = 'DHL',
   FEDEX = 'FEDEX',
+  DPD = 'DPD',
+  GLS = 'GLS',
+  INPOST = 'INPOST',
   INNE = 'INNE',
 }
 
@@ -21,6 +24,9 @@ export enum PackageSector {
 export const PACKAGE_CARRIERS: readonly PackageCarrier[] = [
   PackageCarrier.DHL,
   PackageCarrier.FEDEX,
+  PackageCarrier.DPD,
+  PackageCarrier.GLS,
+  PackageCarrier.INPOST,
   PackageCarrier.INNE,
 ];
 
@@ -142,6 +148,9 @@ export const STATUS_LABELS: Record<PackageStatus, string> = {
 export const CARRIER_LABELS: Record<PackageCarrier, string> = {
   [PackageCarrier.DHL]: 'DHL',
   [PackageCarrier.FEDEX]: 'FedEx',
+  [PackageCarrier.DPD]: 'DPD',
+  [PackageCarrier.GLS]: 'GLS',
+  [PackageCarrier.INPOST]: 'InPost',
   [PackageCarrier.INNE]: 'Inne',
 };
 

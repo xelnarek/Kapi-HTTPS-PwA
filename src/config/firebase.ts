@@ -1,6 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, type Auth } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
+import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import { getFirebaseEnv, isFirebaseConfigured, safeLog } from './env';
@@ -14,6 +14,17 @@ export interface FirebaseBundle {
 }
 
 let cachedBundle: FirebaseBundle | null = null;
+let connectionCheckPromise: Promise<void> | null = null;
+
+async function verifyFirestoreConnection(db: Firestore): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      safeLog('warn', 'Brak połączenia z serwerem Firestore przy inicjalizacji (tryb offline).');
+    }
+  }
+}
 
 export function getFirebaseBundle(): FirebaseBundle | null {
   if (!isFirebaseConfigured()) {
@@ -52,5 +63,8 @@ export function getFirebaseBundle(): FirebaseBundle | null {
   const storage = getStorage(app);
 
   cachedBundle = { app, auth, db, storage, appCheck };
+  if (!connectionCheckPromise) {
+    connectionCheckPromise = verifyFirestoreConnection(db);
+  }
   return cachedBundle;
 }

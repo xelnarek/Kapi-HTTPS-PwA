@@ -26,6 +26,9 @@ function detectCarrier(value: string, fallback: PackageCarrier): PackageCarrier 
   const up = value.trim().toUpperCase();
   if (up.includes('DHL') || up.includes('JJD') || up.includes('SSCC')) return PackageCarrier.DHL;
   if (up.includes('FEDEX') || up.includes('FDX') || up.includes('FX')) return PackageCarrier.FEDEX;
+  if (up.includes('DPD') || up.includes('CHRONO')) return PackageCarrier.DPD;
+  if (up.includes('GLS')) return PackageCarrier.GLS;
+  if (up.includes('INPOST') || up.includes('PACZKOMAT')) return PackageCarrier.INPOST;
   if (up.includes('INN') || up.includes('OTHER')) return PackageCarrier.INNE;
   return fallback;
 }

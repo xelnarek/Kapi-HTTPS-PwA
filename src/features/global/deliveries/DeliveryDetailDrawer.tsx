@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
 import {
   AlertTriangle, Camera, CheckCircle2, Edit3, FileCheck2,
-  History, Plus, Printer, SlidersHorizontal, Trash2, X,
+  Plus, X,
 } from 'lucide-react';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
-import type { UserRole } from '../../../config/roles';
+import { canManageDeliveries, type UserRole } from '../../../config/roles';
 import { useHidConsumer } from '../../../hooks/useHidScanner';
 import type { GateUnitInput } from '../../../services/gateCrudHelper';
 import type { GateAuditEntry, GateDelivery, GateDispatch, GatePhoto, GateUnit, GateUnitType } from '../../../types/gate';
@@ -13,9 +13,9 @@ import type { ParsedAwbResult } from '../../../utils/awbValidator';
 import { parseDecimalInput, WarehouseFormatters } from '../../../utils/formatters';
 import { CameraModal } from '../../packages/CameraModal';
 import type { ZebraDraftTarget } from '../../zebra/useZebraState';
-import { canCloseDelivery, canDeleteUnit, generateNextPalletCodes, isManagerOrAdminRole } from '../dispatchGuards';
-import { formatGateUnitStatus } from '../gateLabels';
+import { canCloseDelivery, generateNextPalletCodes, isManagerOrAdminRole } from '../dispatchGuards';
 import { DeliveryCfsToolbar } from './DeliveryCfsToolbar';
+import { DeliveryUnitItem } from './DeliveryUnitItem';
 
 interface DeliveryDetailDrawerProps {
   delivery: GateDelivery | null;
@@ -75,6 +75,7 @@ export function DeliveryDetailDrawer(props: DeliveryDetailDrawerProps) {
 
   const closeGuard = canCloseDelivery(delivery, allUnits);
   const isManager = isManagerOrAdminRole(userRole);
+  const canEditDelivery = canManageDeliveries(userRole);
 
   const handleAddUnits = async () => {
     const count = Math.min(200, Math.max(1, Math.trunc(Number(batchCount) || 1)));
@@ -143,9 +144,11 @@ export function DeliveryDetailDrawer(props: DeliveryDetailDrawerProps) {
           <div className="text-[12px] text-[#8896AA] truncate">{delivery.supplier}</div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button type="button" onClick={() => props.onEdit(delivery)} className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#97A3B4] hover:text-[#E3E8EF]" aria-label="Edytuj dostawę">
-            <Edit3 className="w-4 h-4" aria-hidden="true" />
-          </button>
+          {canEditDelivery && (
+            <button type="button" onClick={() => props.onEdit(delivery)} className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#97A3B4] hover:text-[#E3E8EF]" aria-label="Edytuj dostawę">
+              <Edit3 className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
           <button type="button" onClick={onClose} className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#97A3B4] hover:text-[#E3E8EF]" aria-label="Zamknij szczegóły">
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -173,17 +176,21 @@ export function DeliveryDetailDrawer(props: DeliveryDetailDrawerProps) {
                 <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Brak raportu wywozowego</span>
               </div>
-              <div className="flex gap-2">
-                <input
-                  value={reportRef}
-                  onChange={(e) => setReportRef(e.target.value)}
-                  placeholder="Numer raportu (np. EXP-2026-88)"
-                  className="flex-1 min-w-0 min-h-[42px] px-2.5 rounded-lg bg-[#0F1318] border border-[#313E50] text-[13px] text-[#E3E8EF] font-mono uppercase placeholder:normal-case placeholder:text-[#6E7D92]"
-                />
-                <button type="button" onClick={() => void handleApproveReport()} className="min-h-[42px] px-3 rounded-lg bg-[#1B222C] border border-[#3BB273]/60 text-[12px] font-semibold text-[#3BB273] shrink-0">
-                  Zatwierdź
-                </button>
-              </div>
+              {canEditDelivery ? (
+                <div className="flex gap-2">
+                  <input
+                    value={reportRef}
+                    onChange={(e) => setReportRef(e.target.value)}
+                    placeholder="Numer raportu (np. EXP-2026-88)"
+                    className="flex-1 min-w-0 min-h-[42px] px-2.5 rounded-lg bg-[#0F1318] border border-[#313E50] text-[13px] text-[#E3E8EF] font-mono uppercase placeholder:normal-case placeholder:text-[#6E7D92]"
+                  />
+                  <button type="button" onClick={() => void handleApproveReport()} className="min-h-[42px] px-3 rounded-lg bg-[#1B222C] border border-[#3BB273]/60 text-[12px] font-semibold text-[#3BB273] shrink-0">
+                    Zatwierdź
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[11px] text-[#8896AA]">Zatwierdzenie raportu wywozowego należy do Biura / Kierownika.</p>
+              )}
             </div>
           )}
 
@@ -266,75 +273,18 @@ export function DeliveryDetailDrawer(props: DeliveryDetailDrawerProps) {
             <p className="text-[12px] text-[#8896AA]">Brak dodanych palet.</p>
           ) : (
             <ul className="space-y-2">
-              {units.map((u) => {
-                const delGuard = canDeleteUnit(u);
-                return (
-                  <li key={u.id} className="rounded-xl bg-[#141920] border border-[#26303D] p-3 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-mono text-[14px] font-bold text-[#E3E8EF] break-all">{u.unitCode}</div>
-                        <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[12px] text-[#8896AA]">
-                          <span>{u.unitType ?? 'EUR'}</span>
-                          <span>{u.location || '—'}</span>
-                          <span className="whitespace-nowrap tabular-nums">{WarehouseFormatters.formatWeightOrDash(u.weightKg)}</span>
-                        </div>
-                      </div>
-                      <span className={`text-[12px] font-semibold shrink-0 ${u.status === 'ZABLOKOWANA' || u.isDamaged ? 'text-[#E06C6C]' : u.status === 'ZALADUNEK' ? 'text-[#D6983A]' : u.status === 'WYDANA' ? 'text-[#8896AA]' : 'text-[#3BB273]'}`}>
-                        {formatGateUnitStatus(u.status, u.isDamaged)}
-                      </span>
-                    </div>
-                    {u.damageNote && <p className="text-[12px] text-[#E06C6C]">{u.damageNote}</p>}
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => props.onPrintUnit({
-                          templateType: 'PALETA',
-                          targetId: u.id,
-                          code: u.unitCode,
-                          title: delivery.reference,
-                          subtitle: `${u.unitType ?? 'EUR'} · ${u.location || delivery.ramp || 'Gate CFS'}`,
-                          metaLine: delivery.supplier,
-                          weightText: WarehouseFormatters.formatWeightOrDash(u.weightKg),
-                        })}
-                        className="min-h-[38px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#6B9EC8] flex items-center gap-1"
-                      >
-                        <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Etykieta palety</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingUnit(u)}
-                        className="min-h-[38px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF] flex items-center gap-1"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Alejka / Wym.</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTracingUnit(u)}
-                        className="min-h-[38px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#97A3B4] flex items-center gap-1"
-                      >
-                        <History className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Trace</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!isManager || !delGuard.allowed}
-                        title={
-                          !isManager
-                            ? 'Usuwanie palet wymaga roli Kierownika lub Administratora'
-                            : delGuard.reason
-                        }
-                        onClick={() => setPendingDeleteUnit(u)}
-                        className="min-h-[38px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#E06C6C] flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Usuń</span>
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
+              {units.map((u) => (
+                <DeliveryUnitItem
+                  key={u.id}
+                  unit={u}
+                  delivery={delivery}
+                  isManager={isManager}
+                  onPrintUnit={props.onPrintUnit}
+                  onEditUnit={setEditingUnit}
+                  onTraceUnit={setTracingUnit}
+                  onRequestDelete={setPendingDeleteUnit}
+                />
+              ))}
             </ul>
           )}
         </section>

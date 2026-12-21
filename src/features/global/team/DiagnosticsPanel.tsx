@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, Database, HardDrive, Printer, RefreshCw, ShieldCheck } from 'lucide-react';
+import { getLastStorageError } from '../../../utils/storageQuota';
 import { isFirebaseConfigured } from '../../../config/env';
 import { isQuotaExceededError, kapiDb, QUOTA_EXCEEDED_MESSAGE_PL } from '../../../db/kapiDb';
 
@@ -190,11 +191,12 @@ export function DiagnosticsPanel({
         typeof navigator !== 'undefined' && typeof navigator.storage?.persisted === 'function'
           ? await navigator.storage.persisted()
           : null;
+      const lastStorageErr = getLastStorageError();
       checks.push({
         id: 'persist',
         label: 'Trwała pamięć (persisted)',
-        ok: persisted === true,
-        detail: persisted === true ? 'Tak' : persisted === false ? 'Nie (ryzyko czyszczenia)' : 'Nieobsługiwane',
+        ok: persisted === true && !lastStorageErr,
+        detail: lastStorageErr ? lastStorageErr.message : persisted === true ? 'Tak' : persisted === false ? 'Nie (ryzyko czyszczenia)' : 'Nieobsługiwane',
       });
     } catch {
       checks.push({ id: 'persist', label: 'Trwała pamięć (persisted)', ok: false, detail: 'BŁĄD odczytu' });

@@ -1,14 +1,5 @@
-import {
-  collection,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  startAfter,
-  where,
-  type Unsubscribe,
-} from 'firebase/firestore';
-import { COLLECTIONS, SYNC_LIMITS } from '../config/constants';
+import type { Unsubscribe } from 'firebase/firestore';
+import { COLLECTIONS } from '../config/constants';
 import { safeLog } from '../config/env';
 import { getFirebaseBundle } from '../config/firebase';
 import { UserRole } from '../config/roles';
@@ -19,7 +10,15 @@ import type { GateDispatch, GateUnitStatus } from '../types/gate';
 import type { PackageRecord, PackageSector, PackageStatus } from '../types/packages';
 import { SyncOpType } from '../types/sync';
 import { startFirebaseListeners } from './firebaseListeners';
-import { pushFirebaseOutboxItem, toMillis } from './firebasePush';
+import { pushFirebaseOutboxItem } from './firebasePush';
+import {
+  emitRepoSnapshotToListeners,
+  loadArchivedPackagesRemote,
+  loadOlderAtypicalRemote,
+  loadOlderDeliveriesRemote,
+  loadOlderPackagesRemote,
+  loadOlderUnitsRemote,
+} from './repoHistoryLoaders';
 import {
   approveDeliveryExportReportOp,
   closeDeliveryFormingOp,
@@ -52,7 +51,6 @@ import { assignUnitInFirebaseTx, loadArchivedDispatchesFirebase } from './gateFi
 import {
   assignUnitLocal,
   closeDispatchLocal,
-  loadGateSnapshot,
   reopenDispatchLocal,
   unassignUnitLocal,
 } from './gateRepoHelper';
@@ -188,8 +186,8 @@ export class FirebaseAdapter implements WmsRepository {
     return res;
   }
 
-  async approveDeliveryExportReport(deliveryId: string, reportRef: string, actorUid: string) {
-    const res = await approveDeliveryExportReportOp(deliveryId, reportRef, actorUid, 'FIREBASE');
+  async approveDeliveryExportReport(deliveryId: string, reportRef: string, actorUid: string, userRole?: UserRole) {
+    const res = await approveDeliveryExportReportOp(deliveryId, reportRef, actorUid, 'FIREBASE', userRole);
     if (res.ok) await this.emitAllFromLocal();
     return res;
   }
@@ -330,23 +328,11 @@ export class FirebaseAdapter implements WmsRepository {
     return existing;
   }
 
-  async loadArchivedPackages(afterUpdatedAt: number | null): Promise<PackageRecord[]> {
-    const bundle = getFirebaseBundle();
-    if (!bundle) return [];
-    const colRef = collection(bundle.db, COLLECTIONS.PACKAGES);
-    const baseQuery = afterUpdatedAt
-      ? query(colRef, where('status', '==', 'WYDANE'), orderBy('updatedAt', 'desc'), startAfter(afterUpdatedAt), limit(SYNC_LIMITS.FIRESTORE_PAGE_LIMIT))
-      : query(colRef, where('status', '==', 'WYDANE'), orderBy('updatedAt', 'desc'), limit(SYNC_LIMITS.FIRESTORE_PAGE_LIMIT));
-    const snap = await getDocs(baseQuery);
-    const items = snap.docs.map((d) => ({
-      ...(d.data() as PackageRecord),
-      id: d.id,
-      serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
-    }));
-    await kapiDb.packages.bulkPut(items);
-    await this.emitAllFromLocal();
-    return items;
-  }
+  loadArchivedPackages = (afterUpdatedAt: number | null) => loadArchivedPackagesRemote(afterUpdatedAt, () => this.emitAllFromLocal());
+  loadOlderPackages = (afterUpdatedAt: number | null) => loadOlderPackagesRemote(afterUpdatedAt, () => this.emitAllFromLocal());
+  loadOlderAtypicalRecords = (afterUpdatedAt: number | null) => loadOlderAtypicalRemote(afterUpdatedAt, () => this.emitAllFromLocal());
+  loadOlderGateDeliveries = (afterUpdatedAt: number | null) => loadOlderDeliveriesRemote(afterUpdatedAt, () => this.emitAllFromLocal());
+  loadOlderGateUnits = (afterUpdatedAt: number | null) => loadOlderUnitsRemote(afterUpdatedAt, () => this.emitAllFromLocal());
 
   async refreshGateData(): Promise<void> {
     await this.emitAllFromLocal();
@@ -373,18 +359,7 @@ export class FirebaseAdapter implements WmsRepository {
   }
 
   private async emitTo(targets: Iterable<RepositoryStateListener>): Promise<void> {
-    const [packages, atypicalRecords, auditLogs, gate] = await Promise.all([
-      kapiDb.packages.orderBy('updatedAt').reverse().toArray(),
-      kapiDb.atypicalRecords.orderBy('updatedAt').reverse().toArray(),
-      kapiDb.auditLogs.orderBy('createdAt').reverse().limit(40).toArray(),
-      loadGateSnapshot(),
-    ]);
-    for (const listener of targets) {
-      listener.onPackages?.(packages);
-      listener.onAtypicalRecords?.(atypicalRecords);
-      listener.onAuditLogs?.(auditLogs);
-      listener.onGateData?.(gate);
-    }
+    await emitRepoSnapshotToListeners(targets);
   }
 
   private async emitAllFromLocal(): Promise<void> {

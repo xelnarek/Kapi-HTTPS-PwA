@@ -163,7 +163,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
         </div>
       </div>
 
-      {/* Filtry przewoźników — WYŁĄCZNIE WSZYSTKIE, DHL, FEDEX, INNE (BEZ PATON!) */}
+      {/* Filtry przewoźników (DHL, FedEx, DPD, GLS, InPost, Inne — bez sektorów!) */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Filtr przewoźników">
         <button
           type="button"

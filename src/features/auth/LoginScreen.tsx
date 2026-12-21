@@ -4,6 +4,7 @@ import type { Department } from '../../types/auth';
 interface LoginScreenProps {
   selectedDepartment: Department;
   isFirebaseConfigured: boolean;
+  isMockAllowed: boolean;
   loading: boolean;
   error: string | null;
   onSelectDepartment: (dept: Department) => void;
@@ -15,6 +16,7 @@ interface LoginScreenProps {
 export function LoginScreen({
   selectedDepartment,
   isFirebaseConfigured,
+  isMockAllowed,
   loading,
   error,
   onSelectDepartment,
@@ -27,7 +29,7 @@ export function LoginScreen({
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
           <div className="mx-auto mb-3.5 w-14 h-14 rounded-2xl bg-[#141920] border border-[#26303D] flex items-center justify-center">
-            <img src="/icon.svg" alt="KapiKluska WMS" className="w-10 h-10" />
+            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="KapiKluska WMS" className="w-10 h-10" />
           </div>
           <h1 className="text-[24px] font-bold tracking-tight text-[#E3E8EF]">
             KapiKluska WMS
@@ -117,7 +119,7 @@ export function LoginScreen({
                   Zaloguj przez przeglądarkę
                 </button>
               </>
-            ) : (
+            ) : isMockAllowed ? (
               <>
                 <button
                   type="button"
@@ -129,9 +131,16 @@ export function LoginScreen({
                 </button>
 
                 <div className="rounded-xl bg-[#0F1318] border border-[#26303D] p-3 text-[12px] leading-relaxed text-[#97A3B4]">
-                  Brak skonfigurowanych kluczy logowania w środowisku. Aplikacja działa lokalnie z danymi przykładowymi i pełną logiką offline.
+                  Środowisko deweloperskie bez kluczy Firebase — dostępny jest ręczny podgląd offline.
                 </div>
               </>
+            ) : (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#E06C6C]/12 border border-[#E06C6C]/45 p-3.5 text-[12px] leading-relaxed text-[#E3E8EF]"
+              >
+                Brak konfiguracji produkcyjnej Firebase. Uzupełnij sekrety projektu przed publikacją — tryb mock został zablokowany ze względów bezpieczeństwa.
+              </div>
             )}
           </div>
 

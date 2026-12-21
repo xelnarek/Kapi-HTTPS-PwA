@@ -1,5 +1,5 @@
 import { COLLECTIONS, SCHEMA_VERSION } from '../config/constants';
-import type { UserRole } from '../config/roles';
+import { canManageDeliveries, type UserRole } from '../config/roles';
 import { kapiDb } from '../db/kapiDb';
 import { canCloseDelivery, canDeleteUnit, isManagerOrAdminRole } from '../features/global/dispatchGuards';
 import { syncEngine } from '../sync/syncEngine';
@@ -35,6 +35,7 @@ export interface GateDeliveryInput {
   stage?: GateStage;
   isDemoOrTest?: boolean;
   actorUid: string;
+  userRole?: UserRole;
 }
 
 export interface GateUnitInput {
@@ -71,6 +72,12 @@ export async function saveGateDeliveryOp(
   input: GateDeliveryInput,
   mode: 'MOCK' | 'FIREBASE',
 ): Promise<GateMutationResult<GateDelivery>> {
+  if (input.userRole && !canManageDeliveries(input.userRole)) {
+    return {
+      ok: false,
+      error: 'Tworzenie i edycja dostaw wymaga roli Biura, Kierownika lub Administratora.',
+    };
+  }
   const now = Date.now();
   const existing = input.id ? await kapiDb.gateDeliveries.get(input.id) : undefined;
   const record: GateDelivery = {
@@ -260,7 +267,14 @@ export async function approveDeliveryExportReportOp(
   reportRef: string,
   actorUid: string,
   mode: 'MOCK' | 'FIREBASE',
+  userRole?: UserRole,
 ): Promise<GateMutationResult<GateDelivery>> {
+  if (userRole && !canManageDeliveries(userRole)) {
+    return {
+      ok: false,
+      error: 'Zatwierdzenie raportu wywozowego wymaga roli Biura, Kierownika lub Administratora.',
+    };
+  }
   const del = await kapiDb.gateDeliveries.get(deliveryId);
   if (!del) return { ok: false, error: 'Nie znaleziono dostawy.' };
   const ref = reportRef.trim().toUpperCase();

@@ -1,0 +1,146 @@
+{
+  "entities": {
+    "PackageRecord": {
+      "title": "PackageRecord",
+      "description": "Courier parcel tracked by AWB, carrier, sector, and warehouse status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "awb": { "type": "string" },
+        "carrier": { "type": "string", "enum": ["DHL", "FEDEX", "DPD", "GLS", "INPOST", "INNE"] },
+        "sector": { "type": "string", "enum": ["PATON", "B25", "B10", "WC", "BRAK"] },
+        "status": { "type": "string", "enum": ["OCZEKIWANIE", "ZOSTAJE", "WYDANE"] },
+        "colliTotal": { "type": "integer" },
+        "colliScanned": { "type": "integer" },
+        "weightKg": { "type": "number" },
+        "isMulti": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "isDemoOrTest": { "type": "boolean" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["awb", "carrier", "sector", "status", "createdByUid", "updatedByUid"]
+    },
+    "AtypicalRecord": {
+      "title": "AtypicalRecord",
+      "description": "Isolated T1/MRN customs transit registry record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "mrn": { "type": "string" },
+        "awb": { "type": "string" },
+        "status": { "type": "string", "enum": ["NOWE", "W_ODPRAWIE", "ZWOLNIONE", "WSTRZYMANE"] },
+        "sender": { "type": "string" },
+        "consignee": { "type": "string" },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["mrn", "status", "sender", "consignee", "updatedByUid"]
+    },
+    "GateDelivery": {
+      "title": "GateDelivery",
+      "description": "Global Gate CFS delivery managed by OFFICE/MANAGER/ADMIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "reference": { "type": "string" },
+        "supplier": { "type": "string" },
+        "direction": { "type": "string", "enum": ["EXPORT", "IMPORT"] },
+        "stage": { "type": "string", "enum": ["PRZYJECIE", "PALETY", "ZDJECIA", "ZAMKNIECIE", "RAPORT_100", "WYDANIE_TIR", "ARCHIWUM"] },
+        "formingDone": { "type": "boolean" },
+        "hasExportReport": { "type": "boolean" },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["reference", "stage", "updatedByUid"]
+    },
+    "GateUnit": {
+      "title": "GateUnit",
+      "description": "Pallet unit assigned to a delivery and optionally loaded into a dispatch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "deliveryId": { "type": "string" },
+        "unitCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["NA_STANIE", "ZABLOKOWANA", "ZALADUNEK", "WYDANA"] },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["deliveryId", "unitCode", "status", "updatedByUid"]
+    },
+    "GateDispatch": {
+      "title": "GateDispatch",
+      "description": "Outbound truck dispatch in Gate CFS.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "truckPlate": { "type": "string" },
+        "status": { "type": "string", "enum": ["PLANOWANY", "ZALADUNEK", "WYJECHAL"] },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["truckPlate", "status", "updatedByUid"]
+    },
+    "GateDriver": {
+      "title": "GateDriver",
+      "description": "E-Brama driver check-in record with GDPR retention.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "status": { "type": "string", "enum": ["OCZEKUJE", "NA_PLACU", "NA_RAMPIE", "WYJECHAL"] },
+        "retentionExpiresAt": { "type": ["string", "null"] },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["status", "updatedByUid"]
+    },
+    "GatePhoto": {
+      "title": "GatePhoto",
+      "description": "Photo metadata linking to Firebase Cloud Storage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "retentionExpiresAt": { "type": "string" },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["storagePath", "retentionExpiresAt", "updatedByUid"]
+    },
+    "ActiveUserSession": {
+      "title": "ActiveUserSession",
+      "description": "Multi-device installation presence without PII.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "installationId": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "MANAGER", "OFFICE", "WAREHOUSE"] },
+        "initials": { "type": "string" },
+        "deviceLabel": { "type": "string" },
+        "lastActiveAt": { "type": "integer" }
+      },
+      "required": ["ownerUid", "installationId", "role", "updatedByUid"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only operational audit record without PII.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "action": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["actorUid", "action", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/packages/{packageId}": { "schema": "PackageRecord", "description": "Courier packages" },
+    "/atypical_records/{recordId}": { "schema": "AtypicalRecord", "description": "T1/MRN customs records" },
+    "/gate_deliveries/{deliveryId}": { "schema": "GateDelivery", "description": "Gate CFS deliveries" },
+    "/gate_units/{unitId}": { "schema": "GateUnit", "description": "Gate CFS pallets" },
+    "/gate_dispatches/{dispatchId}": { "schema": "GateDispatch", "description": "Gate CFS truck dispatches" },
+    "/gate_dispatch_units/{linkId}": { "schema": "GateUnit", "description": "Dispatch-pallet assignment links" },
+    "/gate_drivers/{driverId}": { "schema": "GateDriver", "description": "E-Brama driver check-ins" },
+    "/gate_photos/{photoId}": { "schema": "GatePhoto", "description": "Photo metadata records" },
+    "/active_users/{docId}": { "schema": "ActiveUserSession", "description": "Per-device user presence" },
+    "/audit_logs/{logId}": { "schema": "AuditLog", "description": "Package domain audit logs" },
+    "/gate_audit/{logId}": { "schema": "AuditLog", "description": "Gate domain audit logs" },
+    "/gate_dispatch_reopen_history/{entryId}": { "schema": "AuditLog", "description": "Dispatch reopen audit" }
+  }
+}

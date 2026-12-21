@@ -112,12 +112,13 @@ export function GlobalTabRouter(props: GlobalTabRouterProps) {
         actorUid={actorUid}
         userRole={userRole}
         onRefresh={refreshGate}
-        onSaveDelivery={(input: GateDeliveryInput) => repo.saveGateDelivery(input)}
+        onSaveDelivery={(input: GateDeliveryInput) => repo.saveGateDelivery({ ...input, userRole })}
         onDeleteDelivery={(id) => repo.deleteGateDelivery(id, actorUid, userRole)}
         onSaveUnits={(inputs: GateUnitInput[]) => repo.saveGateUnits(inputs)}
         onDeleteUnit={(id) => repo.deleteGateUnit(id, actorUid, userRole)}
-        onApproveReport={(id, ref) => repo.approveDeliveryExportReport(id, ref, actorUid)}
+        onApproveReport={(id, ref) => repo.approveDeliveryExportReport(id, ref, actorUid, userRole)}
         onCloseForming={(id) => repo.closeDeliveryForming(id, actorUid)}
+        onLoadOlderDeliveries={async (after) => (await repo.loadOlderGateDeliveries?.(after))?.length ?? 0}
         onPrintUnit={props.onPrintUnit}
         onToast={props.onToast}
       />
@@ -165,6 +166,7 @@ export function GlobalTabRouter(props: GlobalTabRouterProps) {
           patch: { location?: string; status?: GateUnitStatus; isDamaged?: boolean; damageNote?: string; blockReason?: string };
           reason?: string;
         }) => repo.updateGateUnitState({ ...input, actorUid, userRole })}
+        onLoadOlderUnits={async (after) => (await repo.loadOlderGateUnits?.(after))?.length ?? 0}
         onPrintUnit={props.onPrintUnit}
         onToast={props.onToast}
       />

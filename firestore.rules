@@ -77,7 +77,7 @@ service cloud.firestore {
     }
 
     function isValidCarrier(c) {
-      return c in ['DHL', 'FEDEX', 'INNE'];
+      return c in ['DHL', 'FEDEX', 'DPD', 'GLS', 'INPOST', 'INNE'];
     }
 
     function isValidSector(sec) {
@@ -244,7 +244,7 @@ service cloud.firestore {
 
     match /gate_deliveries/{deliveryId} {
       allow read: if isAuthorized();
-      allow create, update: if isAuthorized()
+      allow create: if hasRole(['ADMIN', 'MANAGER', 'OFFICE'])
         && hasValidAuditFields()
         && isValidGateStage(request.resource.data.stage)
         && request.resource.data.reference is string
@@ -252,6 +252,25 @@ service cloud.firestore {
         && request.resource.data.reference.size() <= 80
         && (!('direction' in request.resource.data) || request.resource.data.direction == null || isValidDirection(request.resource.data.direction))
         && (!('cirStatus' in request.resource.data) || request.resource.data.cirStatus == null || isValidCirStatus(request.resource.data.cirStatus));
+      allow update: if isAuthorized()
+        && hasValidAuditFields()
+        && isValidGateStage(request.resource.data.stage)
+        && request.resource.data.reference is string
+        && request.resource.data.reference.size() >= 2
+        && request.resource.data.reference.size() <= 80
+        && (!('direction' in request.resource.data) || request.resource.data.direction == null || isValidDirection(request.resource.data.direction))
+        && (!('cirStatus' in request.resource.data) || request.resource.data.cirStatus == null || isValidCirStatus(request.resource.data.cirStatus))
+        && (
+          hasRole(['ADMIN', 'MANAGER', 'OFFICE'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'stage',
+            'formingDone',
+            'closedAt',
+            'updatedAt',
+            'updatedByUid',
+            'serverUpdatedAt',
+          ])
+        );
       allow delete: if isManagerOrAdmin();
     }
 
@@ -371,6 +390,16 @@ service cloud.firestore {
         && request.resource.data.reason.size() >= 8
         && hasNoAuditPii();
       allow update, delete: if false;
+    }
+
+    match /booking_proposals/{proposalId} {
+      allow read: if hasRole(['ADMIN', 'MANAGER', 'OFFICE']);
+      allow create, update: if hasRole(['ADMIN', 'MANAGER', 'OFFICE']) && hasValidAuditFields();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /test/connection {
+      allow get: if isAuthorized();
     }
   }
 }

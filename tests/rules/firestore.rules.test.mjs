@@ -305,3 +305,79 @@ test('9. gate_drivers requires retentionExpiresAt == null for open visits', asyn
     }),
   );
 });
+
+test('10. gate_deliveries RBAC restricts create/export-report to OFFICE/MANAGER/ADMIN while WAREHOUSE can close forming', async () => {
+  await seedAuthUser('u-wh', 'WAREHOUSE');
+  await seedAuthUser('u-off', 'OFFICE');
+  const whDb = ctxFor('u-wh', 'WAREHOUSE').firestore();
+  const offDb = ctxFor('u-off', 'OFFICE').firestore();
+
+  // WAREHOUSE cannot create a delivery
+  await assertFails(
+    setDoc(doc(whDb, 'gate_deliveries', 'del-wh'), {
+      reference: 'KK-2026-01',
+      supplier: 'Dostawca Test',
+      stage: 'PRZYJECIE',
+      updatedByUid: 'u-wh',
+      serverUpdatedAt: serverTimestamp(),
+    }),
+  );
+
+  // OFFICE can create a delivery
+  await assertSucceeds(
+    setDoc(doc(offDb, 'gate_deliveries', 'del-1'), {
+      reference: 'KK-2026-01',
+      supplier: 'Dostawca Test',
+      stage: 'PRZYJECIE',
+      formingDone: false,
+      hasExportReport: false,
+      updatedByUid: 'u-off',
+      serverUpdatedAt: serverTimestamp(),
+    }),
+  );
+
+  // WAREHOUSE cannot modify reference or approve export report
+  await assertFails(
+    updateDoc(doc(whDb, 'gate_deliveries', 'del-1'), {
+      hasExportReport: true,
+      exportReportRef: 'EXP-HACK',
+      updatedByUid: 'u-wh',
+      serverUpdatedAt: serverTimestamp(),
+    }),
+  );
+
+  // WAREHOUSE CAN close forming (stage, formingDone, closedAt only)
+  await assertSucceeds(
+    updateDoc(doc(whDb, 'gate_deliveries', 'del-1'), {
+      stage: 'ZAMKNIECIE',
+      formingDone: true,
+      closedAt: Date.now(),
+      updatedAt: Date.now(),
+      updatedByUid: 'u-wh',
+      serverUpdatedAt: serverTimestamp(),
+    }),
+  );
+});
+
+test('11. Packages rules accept DPD, GLS, and INPOST carriers', async () => {
+  await seedAuthUser('u-wh', 'WAREHOUSE');
+  const db = ctxFor('u-wh', 'WAREHOUSE').firestore();
+  for (const [id, carrier, awb] of [
+    ['pkg-dpd', 'DPD', '05221234567890'],
+    ['pkg-gls', 'GLS', '12345678901'],
+    ['pkg-inpost', 'INPOST', '630123456789012345678901'],
+  ]) {
+    await assertSucceeds(
+      setDoc(doc(db, 'packages', id), {
+        awb,
+        carrier,
+        sector: 'PATON',
+        status: 'OCZEKIWANIE',
+        createdByUid: 'u-wh',
+        updatedByUid: 'u-wh',
+        serverUpdatedAt: serverTimestamp(),
+      }),
+    );
+  }
+});
+

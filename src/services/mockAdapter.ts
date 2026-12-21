@@ -13,6 +13,7 @@ import { syncEngine } from '../sync/syncEngine';
 import type { Department } from '../types/auth';
 import type { GateDispatch, GateUnitStatus } from '../types/gate';
 import type { PackageRecord, PackageSector, PackageStatus } from '../types/packages';
+import { emitRepoSnapshotToListeners, sliceUpdatedBefore } from './repoHistoryLoaders';
 import { SyncOpType } from '../types/sync';
 import {
   approveDeliveryExportReportOp,
@@ -46,7 +47,6 @@ import {
   assignUnitLocal,
   closeDispatchLocal,
   ensureGateV3Seeded,
-  loadGateSnapshot,
   reopenDispatchLocal,
   unassignUnitLocal,
 } from './gateRepoHelper';
@@ -217,8 +217,8 @@ export class MockAdapter implements WmsRepository {
     return res;
   }
 
-  async approveDeliveryExportReport(deliveryId: string, reportRef: string, actorUid: string) {
-    const res = await approveDeliveryExportReportOp(deliveryId, reportRef, actorUid, 'MOCK');
+  async approveDeliveryExportReport(deliveryId: string, reportRef: string, actorUid: string, userRole?: UserRole) {
+    const res = await approveDeliveryExportReportOp(deliveryId, reportRef, actorUid, 'MOCK', userRole);
     if (res.ok) await this.notifyAll();
     return res;
   }
@@ -361,9 +361,16 @@ export class MockAdapter implements WmsRepository {
     return null;
   }
 
-  async loadArchivedPackages(_afterUpdatedAt: number | null): Promise<PackageRecord[]> {
-    return kapiDb.packages.where('status').equals('WYDANE').toArray();
-  }
+  loadArchivedPackages = async (afterUpdatedAt: number | null) =>
+    sliceUpdatedBefore(await kapiDb.packages.where('status').equals('WYDANE').reverse().sortBy('updatedAt'), afterUpdatedAt);
+  loadOlderPackages = async (afterUpdatedAt: number | null) =>
+    sliceUpdatedBefore(await kapiDb.packages.orderBy('updatedAt').reverse().toArray(), afterUpdatedAt);
+  loadOlderAtypicalRecords = async (afterUpdatedAt: number | null) =>
+    sliceUpdatedBefore(await kapiDb.atypicalRecords.orderBy('updatedAt').reverse().toArray(), afterUpdatedAt);
+  loadOlderGateDeliveries = async (afterUpdatedAt: number | null) =>
+    sliceUpdatedBefore(await kapiDb.gateDeliveries.orderBy('updatedAt').reverse().toArray(), afterUpdatedAt);
+  loadOlderGateUnits = async (afterUpdatedAt: number | null) =>
+    sliceUpdatedBefore(await kapiDb.gateUnits.orderBy('updatedAt').reverse().toArray(), afterUpdatedAt);
 
   async refreshGateData(): Promise<void> {
     await this.notifyAll();
@@ -374,18 +381,7 @@ export class MockAdapter implements WmsRepository {
   }
 
   private async emitTo(targets: Iterable<RepositoryStateListener>): Promise<void> {
-    const [packages, atypicalRecords, auditLogs, gate] = await Promise.all([
-      kapiDb.packages.orderBy('updatedAt').reverse().toArray(),
-      kapiDb.atypicalRecords.orderBy('updatedAt').reverse().toArray(),
-      kapiDb.auditLogs.orderBy('createdAt').reverse().limit(40).toArray(),
-      loadGateSnapshot(),
-    ]);
-    for (const listener of targets) {
-      listener.onPackages?.(packages);
-      listener.onAtypicalRecords?.(atypicalRecords);
-      listener.onAuditLogs?.(auditLogs);
-      listener.onGateData?.(gate);
-    }
+    await emitRepoSnapshotToListeners(targets);
   }
 
   private async notifyAll(): Promise<void> {

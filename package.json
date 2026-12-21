@@ -4,13 +4,16 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts",
+    "start": "tsx server.ts",
+    "start:tower": "tsx server/controlTower.ts",
+    "bridge:zebra": "tsx server/zebraBridge.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/utils/*.test.ts",
+    "test": "tsx --test src/utils/*.test.ts server/*.test.ts",
     "verify": "npm run typecheck && npm run test && npm run build && node scripts/validate-pwa-config.mjs"
   },
   "dependencies": {

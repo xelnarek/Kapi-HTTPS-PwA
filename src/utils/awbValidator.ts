@@ -1,4 +1,5 @@
 import { PackageCarrier } from '../types/packages';
+import { type BaseParsedAwb, classifyNumericAwb } from './awbCarrierRules';
 import {
   cleanAwbToken,
   isGs1DhlNumber,
@@ -22,46 +23,10 @@ export interface ParsedAwbResult {
 }
 
 const TOKEN_SPLIT_RE = /[,;\s|\t\n\r]+/;
-const PHONE_CONTEXT_RE = /(?:tel\.?|telefon|kom\.?|mob\.?|phone|\+48)/i;
 const COLLI_EXPLICIT_RE = /(?:colli|szt\.?|pcs|pkg|paczek|packs?|op\.?)\s*[:=]?\s*(\d{1,4})(?!\d)/i;
 const COLLI_SUFFIX_RE = /(?<!\d)(\d{1,3})\s*(?:colli|szt\.?|pcs|pkg|paczek|packs?)\b/i;
 const COLLI_FRACTION_RE = /(?:colli|szt|pcs|pkg|paczka)\s*[:=]?\s*\d{1,3}\s*\/\s*(\d{1,3})/i;
 const WEIGHT_RE = /(\d+(?:[.,]\d{1,3})?)\s*(kg|kilo(?:gram(?:y|ów)?)?|lbs?)\b/i;
-
-function checkDhlMod7(tenDigits: string): boolean {
-  if (!/^\d{10}$/.test(tenDigits)) return false;
-  const body = Number(tenDigits.slice(0, 9));
-  const check = Number(tenDigits[9]);
-  return body % 7 === check;
-}
-
-/**
- * FedEx Express 12-digit check digit (weights 3,1,7 repeating mod 11 -> 10 => 0).
- */
-function checkFedex12(digits: string): boolean {
-  const weights = [3, 1, 7];
-  let sum = 0;
-  for (let i = 0; i < 11; i++) {
-    sum += Number(digits[i]) * weights[i % 3];
-  }
-  const rem = sum % 11;
-  const expected = rem === 10 ? 0 : rem;
-  return expected === Number(digits[11]);
-}
-
-/**
- * FedEx Ground/SmartPost 15-digit mod 10 check digit (weights 3,1 from right).
- */
-function checkFedex15(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < 14; i++) {
-    const posFromRight = 13 - i;
-    const weight = posFromRight % 2 === 0 ? 3 : 1;
-    sum += Number(digits[i]) * weight;
-  }
-  const expected = (10 - (sum % 10)) % 10;
-  return expected === Number(digits[14]);
-}
 
 export function extractWeightKg(text: string): number | null {
   const match = text.match(WEIGHT_RE);
@@ -96,7 +61,7 @@ export function extractColliCount(text: string): number | null {
 }
 
 function finalizeResult(
-  base: Omit<ParsedAwbResult, 'confidence' | 'ocrScore' | 'isBarcode'>,
+  base: BaseParsedAwb,
   context: string,
   isBarcode: boolean,
 ): ParsedAwbResult {
@@ -160,132 +125,24 @@ export function classifySingleToken(
 
   // Tylko cyfry
   if (/^\d+$/.test(cleaned)) {
-    // 1. GS1-18 / SSCC (00, 01, 0034...) — zawsze DHL, nigdy FedEx i bez przycinania do 12 znaków!
-    if (isGs1DhlNumber(cleaned)) {
-      return finalizeResult(
-        {
-          raw: token,
-          awb: cleaned,
-          carrier: PackageCarrier.DHL,
-          valid: true,
-          colliTotal,
-          weightKg,
-        },
-        fullContext,
-        isBarcode,
-      );
-    }
+    const numeric = classifyNumericAwb(cleaned, token, fullContext, colliTotal, weightKg);
+    if (numeric) return finalizeResult(numeric, fullContext, isBarcode);
+  }
 
-    // 2. DHL 10 cyfr -> Mod 7 + odrzucenie kontekstu telefonu / +48
-    if (cleaned.length === 10) {
-      const idx = fullContext.indexOf(token);
-      const nearby = idx >= 0
-        ? fullContext.slice(Math.max(0, idx - 18), idx + token.length + 6)
-        : fullContext;
-      if (PHONE_CONTEXT_RE.test(nearby)) {
-        return finalizeResult(
-          {
-            raw: token,
-            awb: cleaned,
-            carrier: PackageCarrier.INNE,
-            valid: false,
-            colliTotal,
-            weightKg,
-            error: 'Odrzucono numer w kontekście telefonicznym (tel/kom/+48).',
-          },
-          fullContext,
-          isBarcode,
-        );
-      }
-      if (checkDhlMod7(cleaned)) {
-        return finalizeResult(
-          {
-            raw: token,
-            awb: cleaned,
-            carrier: PackageCarrier.DHL,
-            valid: true,
-            colliTotal,
-            weightKg,
-          },
-          fullContext,
-          isBarcode,
-        );
-      }
-      return finalizeResult(
-        {
-          raw: token,
-          awb: cleaned,
-          carrier: PackageCarrier.DHL,
-          valid: true,
-          colliTotal,
-          weightKg,
-          warning: 'Suma kontrolna DHL (Mod 7) nie zgadza się — sprawdź etykietę.',
-        },
-        fullContext,
-        isBarcode,
-      );
-    }
-
-    // 3. FedEx 12, 15, 20, 22 cyfry (wyklucz 0034/00/01 GS1 DHL!)
-    const isGs1Prefix = cleaned.startsWith('0034') || cleaned.startsWith('00') || cleaned.startsWith('01');
-    if (
-      (cleaned.length === 12 || cleaned.length === 15 || cleaned.length === 20 || cleaned.length === 22) &&
-      !isGs1Prefix
-    ) {
-      let warning: string | undefined;
-      if (cleaned.length === 12 && !checkFedex12(cleaned)) {
-        warning = 'Suma kontrolna FedEx (12 cyfr) wymaga weryfikacji wzrokowej.';
-      } else if (cleaned.length === 15 && !checkFedex15(cleaned)) {
-        warning = 'Suma kontrolna FedEx (15 cyfr) wymaga weryfikacji wzrokowej.';
-      }
-      return finalizeResult(
-        {
-          raw: token,
-          awb: cleaned,
-          carrier: PackageCarrier.FEDEX,
-          valid: true,
-          colliTotal,
-          weightKg,
-          warning,
-        },
-        fullContext,
-        isBarcode,
-      );
-    }
-
-    // 4. FedEx 14 cyfr (bez mylenia z GS1 0034/00/01) — ostrzeżenie do ręcznej weryfikacji
-    if (cleaned.length === 14 && !isGs1Prefix) {
-      return finalizeResult(
-        {
-          raw: token,
-          awb: cleaned,
-          carrier: PackageCarrier.FEDEX,
-          valid: true,
-          colliTotal,
-          weightKg,
-          warning: 'Nietypowy numer FedEx (14 cyfr) — wymaga ręcznej weryfikacji.',
-        },
-        fullContext,
-        isBarcode,
-      );
-    }
-
-    // GS1 krótszy prefix bez pełnych 18 cyfr
-    if (isGs1Prefix && cleaned.length >= 14) {
-      return finalizeResult(
-        {
-          raw: token,
-          awb: cleaned,
-          carrier: PackageCarrier.DHL,
-          valid: true,
-          colliTotal,
-          weightKg,
-          warning: 'Nietypowa długość kodu GS1 — rozpoznano jako DHL.',
-        },
-        fullContext,
-        isBarcode,
-      );
-    }
+  // DPD 14-znakowy kod alfanumeryczny (np. 0522123456789U lub 1234567890123A)
+  if (/^(?:\d{13}[A-Z]|\d{12}[A-Z][A-Z0-9])$/.test(cleaned)) {
+    return finalizeResult(
+      {
+        raw: token,
+        awb: cleaned,
+        carrier: PackageCarrier.DPD,
+        valid: true,
+        colliTotal,
+        weightKg,
+      },
+      fullContext,
+      isBarcode,
+    );
   }
 
   // Ogólny poprawny kod alfanumeryczny (scoring przewoźnika z kontekstu, jeśli brak -> INNE)

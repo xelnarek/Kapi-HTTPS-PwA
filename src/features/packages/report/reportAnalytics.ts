@@ -64,6 +64,9 @@ export function computeReportSummary(packages: PackageRecord[]): ReportSummary {
   const byCarrier: Record<PackageCarrier, number> = {
     [PackageCarrier.DHL]: 0,
     [PackageCarrier.FEDEX]: 0,
+    [PackageCarrier.DPD]: 0,
+    [PackageCarrier.GLS]: 0,
+    [PackageCarrier.INPOST]: 0,
     [PackageCarrier.INNE]: 0,
   };
   const bySector: Record<PackageSector, number> = {

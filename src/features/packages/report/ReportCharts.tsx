@@ -144,7 +144,7 @@ export function ReportCharts({ summary }: ReportChartsProps) {
           {
             label: 'Wpisy',
             data: PACKAGE_CARRIERS.map((c) => summary.byCarrier[c]),
-            backgroundColor: ['#D6983A', '#6B9EC8', '#8896AA'],
+            backgroundColor: ['#D6983A', '#6B9EC8', '#E06C6C', '#4E8F6B', '#9D8CE0', '#8896AA'],
             borderRadius: 6,
             maxBarThickness: 36,
           },

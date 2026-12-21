@@ -66,3 +66,7 @@ export function getRoleLabel(role: UserRole): string {
 export function canRoleDelete(role: UserRole): boolean {
   return ROLE_META[role]?.canDeleteRecords ?? false;
 }
+
+export function canManageDeliveries(role: UserRole): boolean {
+  return ROLE_META[role]?.canApproveExports ?? false;
+}

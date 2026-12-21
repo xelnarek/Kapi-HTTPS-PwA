@@ -219,7 +219,7 @@ export const ocrLabelProxy = onCall(
             type: 'OBJECT',
             properties: {
               trackingCode: { type: 'STRING' },
-              carrier: { type: 'STRING', enum: ['DHL', 'FEDEX', 'INNE'] },
+              carrier: { type: 'STRING', enum: ['DHL', 'FEDEX', 'DPD', 'GLS', 'INPOST', 'INNE'] },
               confidence: { type: 'NUMBER' },
             },
             required: ['trackingCode', 'carrier', 'confidence'],
