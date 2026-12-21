@@ -68,7 +68,7 @@ export function ZebraQueueSection({
                   className="min-h-[38px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF] flex items-center gap-1"
                 >
                   <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Wyślij</span>
+                  <span>{job.status === 'WYMAGA_WERYFIKACJI' ? 'Ponów po sprawdzeniu' : 'Wyślij'}</span>
                 </button>
                 <button
                   type="button"

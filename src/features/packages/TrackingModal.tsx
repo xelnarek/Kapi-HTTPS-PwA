@@ -14,6 +14,9 @@ export function buildSafeTrackingUrls(rawAwb: string): {
   cleanAwb: string;
   dhlUrl: string | null;
   fedexUrl: string | null;
+  dpdUrl: string | null;
+  glsUrl: string | null;
+  inpostUrl: string | null;
   error?: string;
 } {
   const cleanAwb = cleanAwbToken(rawAwb);
@@ -23,6 +26,9 @@ export function buildSafeTrackingUrls(rawAwb: string): {
       cleanAwb,
       dhlUrl: null,
       fedexUrl: null,
+      dpdUrl: null,
+      glsUrl: null,
+      inpostUrl: null,
       error: 'Numer AWB zawiera niedozwolone znaki lub jest za krótki (dozwolone: A-Z, 0-9).',
     };
   }
@@ -32,6 +38,9 @@ export function buildSafeTrackingUrls(rawAwb: string): {
     cleanAwb,
     dhlUrl: `https://www.dhl.com/pl-pl/home/tracking.html?tracking-id=${encoded}`,
     fedexUrl: `https://www.fedex.com/fedextrack/?trknbr=${encoded}`,
+    dpdUrl: `https://tracktrace.dpd.com.pl/parcelDetails?typ=1&p1=${encoded}`,
+    glsUrl: `https://gls-group.com/PL/pl/sledzenie-paczek?match=${encoded}`,
+    inpostUrl: `https://inpost.pl/sledzenie-przesylek?number=${encoded}`,
   };
 }
 
@@ -53,6 +62,9 @@ export function TrackingModal({ awb, onClose, onNotify }: TrackingModalProps) {
     ? [
         { label: 'Śledź w DHL', url: res.dhlUrl },
         { label: 'Śledź w FedEx', url: res.fedexUrl },
+        { label: 'Śledź w DPD', url: res.dpdUrl },
+        { label: 'Śledź w GLS', url: res.glsUrl },
+        { label: 'Śledź w InPost', url: res.inpostUrl },
       ].filter((l): l is { label: string; url: string } => Boolean(l.url))
     : [];
 

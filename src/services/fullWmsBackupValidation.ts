@@ -47,11 +47,18 @@ export interface FullWmsDomainsPayload {
   auditLogs: AuditLogEntry[];
 }
 
+export interface BackupDeviceSettings {
+  devicePrefs?: Record<string, unknown>;
+  hidConfig?: Record<string, unknown>;
+  audioTuning?: Record<string, unknown>;
+}
+
 export interface FullWmsBackupDocument {
   app: 'KapiKluskaWMS';
   schemaVersion: 2;
   exportedAt: number;
   domains: FullWmsDomainsPayload;
+  deviceSettings?: BackupDeviceSettings;
 }
 
 export interface DomainPreviewStats {
@@ -64,6 +71,7 @@ export interface FullBackupPreviewResult {
   ok: true;
   exportedAt: number;
   stats: Record<BackupDomainKey, DomainPreviewStats>;
+  deviceSettings?: BackupDeviceSettings;
   totalNew: number;
   totalDup: number;
   totalRejected: number;

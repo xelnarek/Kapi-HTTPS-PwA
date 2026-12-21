@@ -2,6 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { applyCorsHeaders } from './server/authMiddleware';
 import { createControlTowerRouter } from './server/controlTower';
 import { createMailRouter } from './server/mailService';
 import { createOcrRouter } from './server/ocrService';
@@ -14,7 +15,16 @@ async function startServer() {
   const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
 
-  app.use(express.json({ limit: '6mb' }));
+  app.use(express.json({ limit: '8mb' }));
+
+  const corsGuard: express.RequestHandler = (req, res, next) => {
+    if (applyCorsHeaders(req, res, 'X-Zebra-Token')) {
+      next();
+    }
+  };
+
+  app.use('/api', corsGuard);
+  app.use(`${BASE_PATH}/api`, corsGuard);
 
   // API serwera WMS (OCR proxy Gemini, Mail IMAP/SMTP TLS, Zebra TCP 9100 bridge, Control Tower)
   app.use('/api/ocr', createOcrRouter());
@@ -28,7 +38,7 @@ async function startServer() {
   app.use(`${BASE_PATH}/api/zebra-local`, createZebraBridgeRouter());
   app.use(`${BASE_PATH}/api/tower`, createControlTowerRouter());
 
-  app.get('/api/health', (_req, res) => {
+  app.get(['/api/health', `${BASE_PATH}/api/health`], (_req, res) => {
     res.json({ ok: true, service: 'KapiKluska WMS Backend', isProd });
   });
 

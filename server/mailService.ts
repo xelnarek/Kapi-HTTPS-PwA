@@ -1,12 +1,15 @@
-import tls from 'node:tls';
 import express, { type Router } from 'express';
+import { ImapFlow } from 'imapflow';
+import nodemailer from 'nodemailer';
 import { UserRole } from '../src/config/roles';
 import { parseAwbInput, type ParsedAwbResult } from '../src/utils/awbValidator';
 import { requireFirebaseAuth } from './authMiddleware';
+import { parseRawEmailBuffer } from './mailMimeParser';
 
 export interface ImapConfig {
   host: string;
   port: number;
+  secure: boolean;
   user: string;
   pass: string;
   mailbox: string;
@@ -16,6 +19,7 @@ export interface ImapConfig {
 export interface SmtpConfig {
   host: string;
   port: number;
+  secure: boolean;
   user: string;
   pass: string;
   from: string;
@@ -26,12 +30,13 @@ export interface MailFetchMessage {
   uid: string;
   subject: string;
   from: string;
+  attachments: string[];
   awbs: ParsedAwbResult[];
 }
 
 export interface MailAuditLog {
   id: string;
-  kind: 'IMAP_FETCH' | 'SMTP_SEND';
+  kind: 'IMAP_TEST' | 'IMAP_FETCH' | 'SMTP_SEND';
   ok: boolean;
   detail: string;
   at: number;
@@ -57,9 +62,13 @@ export function getImapConfigFromEnv(): ImapConfig | null {
   const pass = process.env.IMAP_PASS?.trim() ?? '';
   if (!host || !user || !pass) return null;
   const port = Number(process.env.IMAP_PORT || 993);
+  const validPort = Number.isFinite(port) && port > 0 ? port : 993;
+  // Port 993 używa bezpośredniego TLS; port 143 używa STARTTLS (secure: false -> imapflow upgrade)
+  const secure = process.env.IMAP_SECURE ? process.env.IMAP_SECURE === 'true' : validPort === 993;
   return {
     host,
-    port: Number.isFinite(port) && port > 0 ? port : 993,
+    port: validPort,
+    secure,
     user,
     pass,
     mailbox: process.env.IMAP_MAILBOX?.trim() || 'INBOX',
@@ -73,9 +82,12 @@ export function getSmtpConfigFromEnv(): SmtpConfig | null {
   const pass = process.env.SMTP_PASS?.trim() ?? '';
   if (!host || !user || !pass) return null;
   const port = Number(process.env.SMTP_PORT || 465);
+  const validPort = Number.isFinite(port) && port > 0 ? port : 465;
+  const secure = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : validPort === 465;
   return {
     host,
-    port: Number.isFinite(port) && port > 0 ? port : 465,
+    port: validPort,
+    secure,
     user,
     pass,
     from: process.env.SMTP_FROM?.trim() || user,
@@ -83,139 +95,97 @@ export function getSmtpConfigFromEnv(): SmtpConfig | null {
   };
 }
 
-function escapeImapQuoted(val: string): string {
-  return `"${val.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+function buildImapClient(cfg: ImapConfig): ImapFlow {
+  return new ImapFlow({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: { user: cfg.user, pass: cfg.pass },
+    tls: { rejectUnauthorized: cfg.rejectUnauthorized },
+    logger: false,
+    connectionTimeout: 10_000,
+    greetingTimeout: 8_000,
+    socketTimeout: 15_000,
+  });
 }
 
-function extractHeaderField(rawMime: string, headerName: string): string {
-  const re = new RegExp(`^${headerName}:\\s*(.+)$`, 'im');
-  const m = re.exec(rawMime);
-  return m ? m[1].trim() : '';
-}
-
-function stripMimeBodyText(rawMime: string): string {
-  const splitIdx = rawMime.indexOf('\r\n\r\n');
-  const splitAlt = splitIdx >= 0 ? splitIdx : rawMime.indexOf('\n\n');
-  const body = splitAlt >= 0 ? rawMime.slice(splitAlt).trim() : rawMime;
-  return body
-    .replace(/=\r?\n/g, '')
-    .replace(/<[^>]+>/g, ' ')
-    .slice(0, 64_000);
-}
-
-class TlsLineReader {
-  private buffer = '';
-  private waiters: Array<(line: string) => void> = [];
-
-  constructor(socket: tls.TLSSocket) {
-    socket.on('data', (chunk: Buffer) => {
-      this.buffer += chunk.toString('utf8');
-      this.flush();
-    });
-  }
-
-  private flush(): void {
-    while (this.waiters.length > 0) {
-      const idx = this.buffer.indexOf('\n');
-      if (idx < 0) break;
-      const line = this.buffer.slice(0, idx).replace(/\r$/, '');
-      this.buffer = this.buffer.slice(idx + 1);
-      const resolve = this.waiters.shift()!;
-      resolve(line);
+export async function testImapConnection(
+  cfg: ImapConfig,
+): Promise<{ ok: true; mailbox: string; totalMessages: number }> {
+  const client = buildImapClient(cfg);
+  try {
+    await client.connect();
+    const lock = await client.getMailboxLock(cfg.mailbox);
+    try {
+      const exists = typeof client.mailbox === 'object' && client.mailbox ? Number(client.mailbox.exists ?? 0) : 0;
+      addLog('IMAP_TEST', true, `Połączono z ${cfg.host}:${cfg.port} (${cfg.mailbox}, ${exists} wiad.)`);
+      return { ok: true, mailbox: cfg.mailbox, totalMessages: exists };
+    } finally {
+      lock.release();
     }
-  }
-
-  nextLine(timeoutMs = 8000): Promise<string> {
-    const idx = this.buffer.indexOf('\n');
-    if (idx >= 0) {
-      const line = this.buffer.slice(0, idx).replace(/\r$/, '');
-      this.buffer = this.buffer.slice(idx + 1);
-      return Promise.resolve(line);
-    }
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Limit czasu odpowiedzi serwera poczty (TLS).')), timeoutMs);
-      this.waiters.push((line) => {
-        clearTimeout(timer);
-        resolve(line);
-      });
-    });
+  } catch (err) {
+    addLog('IMAP_TEST', false, err instanceof Error ? err.message : 'Błąd testu IMAP');
+    throw err;
+  } finally {
+    await client.logout().catch(() => client.close());
   }
 }
 
 export async function fetchImapMessages(
   cfg: ImapConfig,
-  opts?: { subjectFilter?: string; maxMessages?: number; skipDedup?: boolean },
+  opts?: { subjectFilter?: string; maxMessages?: number; unseenOnly?: boolean; skipDedup?: boolean },
 ): Promise<MailFetchMessage[]> {
-  const socket = tls.connect({
-    host: cfg.host,
-    port: cfg.port,
-    rejectUnauthorized: cfg.rejectUnauthorized,
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('Timeout połączenia IMAP TLS 993.')), 8000);
-    socket.once('secureConnect', () => { clearTimeout(t); resolve(); });
-    socket.once('error', (e) => { clearTimeout(t); reject(e); });
-  });
-
-  const reader = new TlsLineReader(socket);
-  let tagSeq = 1;
-
-  const execCommand = async (cmd: string): Promise<string[]> => {
-    const tag = `A${String(tagSeq++).padStart(3, '0')}`;
-    socket.write(`${tag} ${cmd}\r\n`);
-    const lines: string[] = [];
-    while (true) {
-      const line = await reader.nextLine();
-      lines.push(line);
-      if (line.startsWith(`${tag} OK`)) return lines;
-      if (line.startsWith(`${tag} NO`) || line.startsWith(`${tag} BAD`)) {
-        throw new Error(`IMAP error: ${line}`);
-      }
-    }
-  };
+  const client = buildImapClient(cfg);
+  const filterUpper = opts?.subjectFilter?.trim().toUpperCase() ?? '';
+  const limit = Math.min(25, Math.max(1, opts?.maxMessages ?? 12));
 
   try {
-    const greeting = await reader.nextLine();
-    if (!greeting.startsWith('* OK')) throw new Error(`Nieoczekiwane powitanie IMAP: ${greeting}`);
+    await client.connect();
+    const lock = await client.getMailboxLock(cfg.mailbox);
+    try {
+      const criteria = opts?.unseenOnly ? { seen: false } : { all: true };
+      const uidsRaw = await client.search(criteria, { uid: true });
+      const uids = Array.isArray(uidsRaw) ? uidsRaw : [];
+      const slice = uids.slice(-limit);
+      const messages: MailFetchMessage[] = [];
 
-    await execCommand(`LOGIN ${escapeImapQuoted(cfg.user)} ${escapeImapQuoted(cfg.pass)}`);
-    await execCommand(`SELECT ${escapeImapQuoted(cfg.mailbox)}`);
-    const searchLines = await execCommand('SEARCH ALL');
-    const searchHit = searchLines.find((l) => l.startsWith('* SEARCH'));
-    const allSeqs = (searchHit ? searchHit.replace('* SEARCH', '').trim().split(/\s+/) : [])
-      .filter((s) => /^\d+$/.test(s));
+      if (slice.length > 0) {
+        for await (const msg of client.fetch(slice, { uid: true, source: true }, { uid: true })) {
+          const uidStr = String(msg.uid);
+          const dedupKey = `${cfg.user}:${cfg.mailbox}:${uidStr}`;
+          if (!opts?.skipDedup && processedImapUids.has(dedupKey)) continue;
 
-    const limit = Math.min(20, Math.max(1, opts?.maxMessages ?? 10));
-    const slice = allSeqs.slice(-limit);
-    const messages: MailFetchMessage[] = [];
-    const filterUpper = opts?.subjectFilter?.trim().toUpperCase() ?? '';
+          const rawBuf = msg.source ?? Buffer.alloc(0);
+          const parsedMime = await parseRawEmailBuffer(rawBuf);
+          const searchable = `${parsedMime.subject}\n${parsedMime.combinedText}`.toUpperCase();
+          if (filterUpper && !searchable.includes(filterUpper)) continue;
 
-    for (const seq of slice) {
-      const fetchLines = await execCommand(`FETCH ${seq} (UID BODY.PEEK[])`);
-      const joined = fetchLines.join('\r\n');
-      const uidMatch = /UID\s+(\d+)/i.exec(joined);
-      const uid = uidMatch ? uidMatch[1] : `seq-${seq}`;
-      if (!opts?.skipDedup && processedImapUids.has(`${cfg.user}:${uid}`)) continue;
+          const awbs = parseAwbInput(parsedMime.combinedText);
+          processedImapUids.add(dedupKey);
+          messages.push({
+            uid: uidStr,
+            subject: parsedMime.subject,
+            from: parsedMime.from,
+            attachments: parsedMime.attachmentNames,
+            awbs,
+          });
+        }
+      }
 
-      const subject = extractHeaderField(joined, 'Subject');
-      const from = extractHeaderField(joined, 'From');
-      const bodyText = stripMimeBodyText(joined);
-      if (filterUpper && !`${subject}\n${bodyText}`.toUpperCase().includes(filterUpper)) continue;
-
-      const awbs = parseAwbInput(`${subject}\n${bodyText}`);
-      processedImapUids.add(`${cfg.user}:${uid}`);
-      messages.push({ uid, subject, from, awbs });
+      addLog(
+        'IMAP_FETCH',
+        true,
+        `Pobrano ${slice.length} wiad. (${messages.length} pasujących) z ${cfg.host}:${cfg.port}`,
+      );
+      return messages;
+    } finally {
+      lock.release();
     }
-
-    await execCommand('LOGOUT').catch(() => undefined);
-    addLog('IMAP_FETCH', true, `Przeskanowano ${slice.length} wiadomości (${messages.length} pasujących) z ${cfg.host}`);
-    return messages;
   } catch (err) {
     addLog('IMAP_FETCH', false, err instanceof Error ? err.message : 'Błąd IMAP');
     throw err;
   } finally {
-    socket.destroy();
+    await client.logout().catch(() => client.close());
   }
 }
 
@@ -228,63 +198,29 @@ export async function sendSmtpReport(
     throw new Error('Nieprawidłowy adres odbiorcy e-mail.');
   }
 
-  const socket = tls.connect({
+  const transporter = nodemailer.createTransport({
     host: cfg.host,
     port: cfg.port,
-    rejectUnauthorized: cfg.rejectUnauthorized,
+    secure: cfg.secure,
+    auth: { user: cfg.user, pass: cfg.pass },
+    tls: { rejectUnauthorized: cfg.rejectUnauthorized },
+    connectionTimeout: 10_000,
+    socketTimeout: 15_000,
   });
-
-  await new Promise<void>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('Timeout połączenia SMTP TLS 465.')), 8000);
-    socket.once('secureConnect', () => { clearTimeout(t); resolve(); });
-    socket.once('error', (e) => { clearTimeout(t); reject(e); });
-  });
-
-  const reader = new TlsLineReader(socket);
-
-  const readSmtpCode = async (): Promise<number> => {
-    while (true) {
-      const line = await reader.nextLine();
-      if (/^\d{3} /.test(line) || /^\d{3}$/.test(line)) {
-        return Number(line.slice(0, 3));
-      }
-    }
-  };
-
-  const sendCmd = async (cmd: string, expectedCode: number): Promise<void> => {
-    socket.write(`${cmd}\r\n`);
-    const code = await readSmtpCode();
-    if (code !== expectedCode) {
-      throw new Error(`SMTP error (${cmd.split(' ')[0]}): oczekiwano ${expectedCode}, otrzymano ${code}`);
-    }
-  };
 
   try {
-    const greet = await readSmtpCode();
-    if (greet !== 220) throw new Error(`Nieoczekiwany status SMTP powitania: ${greet}`);
-    await sendCmd('EHLO kapikluska.local', 250);
-    const authToken = Buffer.from(`\0${cfg.user}\0${cfg.pass}`, 'utf8').toString('base64');
-    await sendCmd(`AUTH PLAIN ${authToken}`, 235);
-    await sendCmd(`MAIL FROM:<${cfg.from}>`, 250);
-    await sendCmd(`RCPT TO:<${to}>`, 250);
-    await sendCmd('DATA', 354);
-
-    const safeSubject = input.subject.replace(/[\r\n]/g, ' ').slice(0, 180);
-    const safeBody = input.bodyText.replace(/^\./gm, '..');
-    const mime =
-      `From: <${cfg.from}>\r\n` +
-      `To: <${to}>\r\n` +
-      `Subject: ${safeSubject}\r\n` +
-      `Content-Type: text/plain; charset=utf-8\r\n\r\n` +
-      `${safeBody}\r\n.`;
-    await sendCmd(mime, 250);
-    await sendCmd('QUIT', 221).catch(() => undefined);
-    addLog('SMTP_SEND', true, `Wysłano raport do ${to}`);
+    await transporter.sendMail({
+      from: cfg.from,
+      to,
+      subject: input.subject.replace(/[\r\n]/g, ' ').slice(0, 180),
+      text: input.bodyText,
+    });
+    addLog('SMTP_SEND', true, `Wysłano raport do ${to} (${cfg.host}:${cfg.port})`);
   } catch (err) {
     addLog('SMTP_SEND', false, err instanceof Error ? err.message : 'Błąd SMTP');
     throw err;
   } finally {
-    socket.destroy();
+    transporter.close();
   }
 }
 
@@ -304,57 +240,96 @@ export function createMailRouter(): Router {
     });
   });
 
-  router.post('/fetch', requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE, UserRole.WAREHOUSE]), async (req, res) => {
-    const cfg = getImapConfigFromEnv();
-    if (!cfg) {
-      res.status(503).json({
-        ok: false,
-        code: 'IMAP_NOT_CONFIGURED',
-        error: 'Brak zmiennych środowiskowych IMAP_HOST / IMAP_USER / IMAP_PASS na serwerze.',
-      });
-      return;
-    }
-    const body = (req.body ?? {}) as { subjectFilter?: string; maxMessages?: number; skipDedup?: boolean };
-    try {
-      const messages = await fetchImapMessages(cfg, {
-        subjectFilter: typeof body.subjectFilter === 'string' ? body.subjectFilter : '',
-        maxMessages: typeof body.maxMessages === 'number' ? body.maxMessages : 10,
-        skipDedup: Boolean(body.skipDedup),
-      });
-      res.json({ ok: true, messages });
-    } catch (err) {
-      res.status(502).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Błąd pobierania wiadomości IMAP TLS 993.',
-      });
-    }
-  });
+  router.post(
+    '/test',
+    requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE, UserRole.WAREHOUSE]),
+    async (_req, res) => {
+      const cfg = getImapConfigFromEnv();
+      if (!cfg) {
+        res.status(503).json({
+          ok: false,
+          code: 'IMAP_NOT_CONFIGURED',
+          error: 'Brak zmiennych środowiskowych IMAP_HOST / IMAP_USER / IMAP_PASS na serwerze.',
+        });
+        return;
+      }
+      try {
+        const result = await testImapConnection(cfg);
+        res.json(result);
+      } catch (err) {
+        res.status(502).json({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Nie udało się połączyć z serwerem IMAP.',
+        });
+      }
+    },
+  );
 
-  router.post('/send-report', requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE]), async (req, res) => {
-    const cfg = getSmtpConfigFromEnv();
-    if (!cfg) {
-      res.status(503).json({
-        ok: false,
-        code: 'SMTP_NOT_CONFIGURED',
-        error: 'Brak zmiennych środowiskowych SMTP_HOST / SMTP_USER / SMTP_PASS na serwerze.',
-      });
-      return;
-    }
-    const body = (req.body ?? {}) as { to?: string; subject?: string; bodyText?: string };
-    if (!body.to || !body.subject || !body.bodyText) {
-      res.status(400).json({ ok: false, error: 'Wymagane pola: to, subject, bodyText.' });
-      return;
-    }
-    try {
-      await sendSmtpReport(cfg, { to: body.to, subject: body.subject, bodyText: body.bodyText });
-      res.json({ ok: true });
-    } catch (err) {
-      res.status(502).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Błąd wysyłki raportu SMTP TLS 465.',
-      });
-    }
-  });
+  router.post(
+    '/fetch',
+    requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE, UserRole.WAREHOUSE]),
+    async (req, res) => {
+      const cfg = getImapConfigFromEnv();
+      if (!cfg) {
+        res.status(503).json({
+          ok: false,
+          code: 'IMAP_NOT_CONFIGURED',
+          error: 'Brak zmiennych środowiskowych IMAP_HOST / IMAP_USER / IMAP_PASS na serwerze.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        subjectFilter?: string;
+        maxMessages?: number;
+        unseenOnly?: boolean;
+        skipDedup?: boolean;
+      };
+      try {
+        const messages = await fetchImapMessages(cfg, {
+          subjectFilter: typeof body.subjectFilter === 'string' ? body.subjectFilter : '',
+          maxMessages: typeof body.maxMessages === 'number' ? body.maxMessages : 12,
+          unseenOnly: Boolean(body.unseenOnly),
+          skipDedup: Boolean(body.skipDedup),
+        });
+        res.json({ ok: true, messages });
+      } catch (err) {
+        res.status(502).json({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Błąd pobierania wiadomości IMAP.',
+        });
+      }
+    },
+  );
+
+  router.post(
+    '/send-report',
+    requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE]),
+    async (req, res) => {
+      const cfg = getSmtpConfigFromEnv();
+      if (!cfg) {
+        res.status(503).json({
+          ok: false,
+          code: 'SMTP_NOT_CONFIGURED',
+          error: 'Brak zmiennych środowiskowych SMTP_HOST / SMTP_USER / SMTP_PASS na serwerze.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as { to?: string; subject?: string; bodyText?: string };
+      if (!body.to || !body.subject || !body.bodyText) {
+        res.status(400).json({ ok: false, error: 'Wymagane pola: to, subject, bodyText.' });
+        return;
+      }
+      try {
+        await sendSmtpReport(cfg, { to: body.to, subject: body.subject, bodyText: body.bodyText });
+        res.json({ ok: true });
+      } catch (err) {
+        res.status(502).json({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Błąd wysyłki raportu SMTP.',
+        });
+      }
+    },
+  );
 
   return router;
 }

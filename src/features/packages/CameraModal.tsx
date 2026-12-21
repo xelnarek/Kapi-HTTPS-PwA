@@ -30,7 +30,7 @@ export function CameraModal({
   const [error, setError] = useState<string | null>(null);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
-  const [lastScanned, setLastScanned] = useState<string | null>(null);
+  const [lastScanned, setLastScanned] = useState<ParsedAwbResult | null>(null);
   const [resolution, setResolution] = useState<CameraResolution>(() => loadDevicePrefs().cameraResolution);
   const [scanMode, setScanMode] = useState<CameraScanMode>(() => loadDevicePrefs().cameraMode);
 
@@ -54,7 +54,7 @@ export function CameraModal({
         resolution,
         onDetect: (parsed) => {
           if (cancelled) return;
-          setLastScanned(`${parsed.carrier}: ${parsed.awb}`);
+          setLastScanned(parsed);
           onScanCode(parsed);
           if (scanModeRef.current === 'single') {
             handleRef.current?.stop();
@@ -157,8 +157,24 @@ export function CameraModal({
               <div className="w-full h-28 rounded-xl border-2 border-[#6B9EC8]/80 shadow-[0_0_0_9999px_rgba(11,14,18,0.45)]" />
             </div>
             {lastScanned && (
-              <div className="absolute bottom-3 left-3 right-3 rounded-xl bg-[#0F1318]/90 border border-[#3BB273]/50 px-3 py-2 text-center font-mono text-[12px] text-[#E3E8EF] tabular-nums">
-                {lastScanned}
+              <div
+                className={`absolute bottom-3 left-3 right-3 rounded-xl bg-[#0F1318]/92 border px-3 py-2 text-center font-mono text-[12px] text-[#E3E8EF] tabular-nums space-y-0.5 ${
+                  lastScanned.validationStatus === 'VALID'
+                    ? 'border-[#3BB273]/60'
+                    : lastScanned.validationStatus === 'VALID_WARNING' ||
+                        lastScanned.validationStatus === 'NEEDS_CONFIRMATION'
+                      ? 'border-[#D6983A]/60'
+                      : 'border-[#6B9EC8]/60'
+                }`}
+              >
+                <div className="truncate font-bold">
+                  {lastScanned.carrier}: {lastScanned.awb}
+                </div>
+                <div className="text-[10px] text-[#97A3B4] truncate">
+                  {lastScanned.barcodeFormat ? `${lastScanned.barcodeFormat} · ` : ''}
+                  {lastScanned.validationStatus}
+                  {lastScanned.raw !== lastScanned.awb ? ` · RAW: ${lastScanned.raw}` : ''}
+                </div>
               </div>
             )}
           </div>

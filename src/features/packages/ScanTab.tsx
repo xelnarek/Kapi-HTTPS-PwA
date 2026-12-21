@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Camera, ClipboardPaste, Layers, ScanBarcode, Undo2 } from 'lucide-react';
+import { Camera, ClipboardPaste, Keyboard, Layers, ScanBarcode, Undo2 } from 'lucide-react';
 import { DRAFT_KEYS } from '../../config/constants';
 import { loadDevicePrefs, saveDevicePrefs, subscribeDevicePrefs } from '../../config/devicePrefs';
 import { clearDraft, loadDraft, saveDraft } from '../../db/kapiDb';
@@ -19,6 +19,7 @@ import type { FeedbackKind } from '../../utils/feedback';
 import { WarehouseFormatters } from '../../utils/formatters';
 import { BulkPasteModal } from './BulkPasteModal';
 import { CameraModal } from './CameraModal';
+import { HidSettingsModal } from './HidSettingsModal';
 import { LabelPreviewModal } from './LabelPreviewModal';
 import { ScanTargetBar } from './ScanTargetBar';
 import { SectorProgressGrid } from './SectorProgressGrid';
@@ -40,6 +41,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
   const [multiEnabled, setMultiEnabled] = useState(false);
   const [multiTotal, setMultiTotal] = useState(2);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [hidModalOpen, setHidModalOpen] = useState(false);
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [targetStatus, setTargetStatus] = useState<PackageStatus>(PackageStatus.OCZEKIWANIE);
@@ -218,43 +220,34 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
       {/* Pole skanowania */}
       <section className={`rounded-2xl bg-[#141920] border border-[#26303D] p-3.5 space-y-3 ${pulseClass}`}>
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setMultiEnabled((v) => !v)}
-            aria-pressed={multiEnabled}
-            className={`min-h-[42px] px-3 rounded-lg border text-[12px] font-semibold flex items-center gap-1.5 transition-colors ${
-              multiEnabled
-                ? 'bg-[#1B222C] border-[#6B9EC8] text-[#E3E8EF]'
-                : 'bg-[#0F1318] border-[#26303D] text-[#97A3B4]'
-            }`}
-          >
-            <Layers className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
-            <span className="tabular-nums">
-              WIELOPACZKI: {multiEnabled ? `1/${multiTotal}` : 'WYŁ.'}
-            </span>
-          </button>
-
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setMultiEnabled((v) => !v)}
+              aria-pressed={multiEnabled}
+              className={`min-h-[42px] px-3 rounded-lg border text-[12px] font-semibold flex items-center gap-1.5 transition-colors ${
+                multiEnabled
+                  ? 'bg-[#1B222C] border-[#6B9EC8] text-[#E3E8EF]'
+                  : 'bg-[#0F1318] border-[#26303D] text-[#97A3B4]'
+              }`}
+            >
+              <Layers className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+              <span className="tabular-nums">WIELOPACZKI: {multiEnabled ? `1/${multiTotal}` : 'WYŁ.'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHidModalOpen(true)}
+              className="min-h-[42px] px-2.5 rounded-lg border bg-[#0F1318] border-[#26303D] hover:border-[#6B9EC8] text-[12px] font-semibold text-[#97A3B4] hover:text-[#E3E8EF] flex items-center gap-1"
+            >
+              <Keyboard className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+              <span>HID</span>
+            </button>
+          </div>
           {multiEnabled && (
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setMultiTotal((n) => Math.max(2, n - 1))}
-                className="min-h-[40px] min-w-[40px] rounded-lg bg-[#1B222C] border border-[#313E50] text-[#E3E8EF] font-bold"
-                aria-label="Zmniejsz liczbę opakowań"
-              >
-                -
-              </button>
-              <span className="px-2 font-mono text-[13px] text-[#E3E8EF] tabular-nums">
-                {multiTotal} szt.
-              </span>
-              <button
-                type="button"
-                onClick={() => setMultiTotal((n) => Math.min(99, n + 1))}
-                className="min-h-[40px] min-w-[40px] rounded-lg bg-[#1B222C] border border-[#313E50] text-[#E3E8EF] font-bold"
-                aria-label="Zwiększ liczbę opakowań"
-              >
-                +
-              </button>
+              <button type="button" onClick={() => setMultiTotal((n) => Math.max(2, n - 1))} className="min-h-[40px] min-w-[40px] rounded-lg bg-[#1B222C] border border-[#313E50] text-[#E3E8EF] font-bold" aria-label="Zmniejsz liczbę opakowań">-</button>
+              <span className="px-2 font-mono text-[13px] text-[#E3E8EF] tabular-nums">{multiTotal} szt.</span>
+              <button type="button" onClick={() => setMultiTotal((n) => Math.min(99, n + 1))} className="min-h-[40px] min-w-[40px] rounded-lg bg-[#1B222C] border border-[#313E50] text-[#E3E8EF] font-bold" aria-label="Zwiększ liczbę opakowań">+</button>
             </div>
           )}
         </div>
@@ -391,6 +384,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
         onSubmit={() => void handleBulkPaste()}
         onClose={() => setPasteModalOpen(false)}
       />
+      <HidSettingsModal open={hidModalOpen} onClose={() => setHidModalOpen(false)} onNotify={onNotify} />
     </div>
   );
 }

@@ -21,6 +21,10 @@ function readEnv(key: string): string {
   return typeof val === 'string' ? val.trim() : '';
 }
 
+export function getBackendEnvUrl(): string {
+  return readEnv('VITE_BACKEND_URL');
+}
+
 function readBundled(key: keyof typeof firebaseAppletConfig): string {
   const raw = firebaseAppletConfig?.[key];
   return typeof raw === 'string' ? raw.trim() : '';

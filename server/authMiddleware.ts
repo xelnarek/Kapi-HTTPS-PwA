@@ -172,19 +172,45 @@ export function requireFirebaseAuth(allowedRoles?: readonly UserRole[]) {
   };
 }
 
+const BUILTIN_TRUSTED_ORIGINS = new Set(['https://xelnarek.github.io']);
+
 export function checkTrustedOrigin(req: Request): boolean {
   const origin = req.header('origin');
   if (!origin) return true; // same-origin / server-to-server
   try {
     const parsed = new URL(origin);
+    const normalizedOrigin = `${parsed.protocol}//${parsed.host}`.toLowerCase();
     const h = parsed.hostname.toLowerCase();
     if (h === 'localhost' || h === '127.0.0.1') return true;
+    if (BUILTIN_TRUSTED_ORIGINS.has(normalizedOrigin)) return true;
     const extra = (process.env.CONTROL_TOWER_ALLOWED_ORIGINS ?? '')
       .split(',')
-      .map((s) => s.trim())
+      .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
-    return extra.includes(origin);
+    return extra.includes(normalizedOrigin) || extra.includes(origin);
   } catch {
     return false;
   }
+}
+
+export function applyCorsHeaders(req: Request, res: Response, extraHeaders?: string): boolean {
+  if (!checkTrustedOrigin(req)) {
+    res.status(403).json({ ok: false, error: 'Niedozwolony Origin żądania.' });
+    return false;
+  }
+  const origin = req.header('origin');
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      `Content-Type, Authorization, X-Dev-Role${extraHeaders ? `, ${extraHeaders}` : ''}`,
+    );
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return false;
+  }
+  return true;
 }

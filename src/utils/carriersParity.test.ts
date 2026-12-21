@@ -9,33 +9,54 @@ import { parseXlsxBytesStreaming } from '../features/packages/buffer/xlsxStreamP
 import { compute429CooldownMs, parseRetryAfterSecondsFromText } from '../features/packages/buffer/ocrAdapterContract';
 import { clampCooldownMs } from '../services/scannerService';
 
-test('PACKAGE_CARRIERS aktywnie zawiera wyłącznie DHL, FEDEX i INNE (APK v10)', () => {
-  assert.deepEqual([...PACKAGE_CARRIERS], [PackageCarrier.DHL, PackageCarrier.FEDEX, PackageCarrier.INNE]);
+test('PACKAGE_CARRIERS zawiera wszystkie 6 udokumentowanych przewoźników (DHL, FEDEX, DPD, GLS, INPOST, INNE)', () => {
+  assert.deepEqual(
+    [...PACKAGE_CARRIERS],
+    [
+      PackageCarrier.DHL,
+      PackageCarrier.FEDEX,
+      PackageCarrier.DPD,
+      PackageCarrier.GLS,
+      PackageCarrier.INPOST,
+      PackageCarrier.INNE,
+    ],
+  );
 });
 
-test('GS1 00/01/0034 zawsze rozpoznawany jako DHL z pełnym AWB bez ucinania', () => {
-  const gs1 = '00340412345678901234';
-  const res = classifySingleToken(gs1, gs1, { isBarcode: true });
-  assert.equal(res.valid, true);
-  assert.equal(res.carrier, PackageCarrier.DHL);
-  assert.equal(res.awb, gs1);
-  assert.equal(scoreCarrierForToken(gs1, '').confidence, 0.99);
+test('GS1 00/01/0034 zawsze rozpoznawany jako DHL z pełnym AWB bez ucinania i weryfikacją Mod-10', () => {
+  const gs1Valid = '00340412345678901234';
+  const resValid = classifySingleToken(gs1Valid, gs1Valid, { isBarcode: true });
+  assert.equal(resValid.valid, true);
+  assert.equal(resValid.carrier, PackageCarrier.DHL);
+  assert.equal(resValid.awb, gs1Valid);
+  assert.equal(resValid.validationStatus, 'VALID');
+  assert.equal(scoreCarrierForToken(gs1Valid, '').confidence, 0.99);
+
+  const gs1Corrupted = '00340412345678901238';
+  const resBad = classifySingleToken(gs1Corrupted, gs1Corrupted, { isBarcode: true });
+  assert.equal(resBad.valid, true);
+  assert.equal(resBad.carrier, PackageCarrier.DHL);
+  assert.equal(resBad.validationStatus, 'VALID_WARNING');
+  assert.match(resBad.warning ?? '', /Mod 10/i);
 });
 
 test('DHL 10 cyfr sprawdza Mod 7 oraz odrzuca kontekst telefoniczny', () => {
   const validDhl = classifySingleToken('1234567891', 'DHL 1234567891');
   assert.equal(validDhl.valid, true);
   assert.equal(validDhl.carrier, PackageCarrier.DHL);
+  assert.equal(validDhl.validationStatus, 'VALID');
   assert.equal(validDhl.warning, undefined);
 
   const phone = classifySingleToken('6001234560', 'tel: 6001234560');
   assert.equal(phone.valid, false);
+  assert.equal(phone.validationStatus, 'INVALID');
 });
 
-test('FedEx 12, 15, 14-cyfrowy fallback i nie-GS1 >=26 cyfr działają zgodnie z APK v10', () => {
+test('FedEx 12, 15, 14-cyfrowy fallback i nie-GS1 >=26 cyfr działają zgodnie z regułami', () => {
   const fdx14 = classifySingleToken('12345678901234', 'FEDEX 12345678901234');
   assert.equal(fdx14.valid, true);
   assert.equal(fdx14.carrier, PackageCarrier.FEDEX);
+  assert.equal(fdx14.validationStatus, 'NEEDS_CONFIRMATION');
   assert.match(fdx14.warning ?? '', /14 cyfr/i);
 
   const longNonGs1 = '9612020000000000794644790132';
@@ -45,15 +66,22 @@ test('FedEx 12, 15, 14-cyfrowy fallback i nie-GS1 >=26 cyfr działają zgodnie z
   assert.equal(tailRes.awb, '794644790132');
 });
 
-test('Brak aktywnej klasyfikacji DPD/GLS/InPost: 11 i 24 cyfry nie-GS1 nie są mapowane na DPD/GLS/INPOST', () => {
-  const dpdLike = classifySingleToken('0522123456789U', '');
-  assert.notEqual(dpdLike.carrier, PackageCarrier.DPD);
+test('Udokumentowane reguły DPD/GLS/InPost bez zmyślonych sum kontrolnych zwracają jawny status', () => {
+  const dpdLike = classifySingleToken('0522123456789U', 'DPD');
+  assert.equal(dpdLike.carrier, PackageCarrier.DPD);
+  assert.equal(dpdLike.validationStatus, 'NEEDS_CONFIRMATION');
 
   const glsLike = classifySingleToken('12345678901', 'GLS 12345678901');
-  assert.notEqual(glsLike.carrier, PackageCarrier.GLS);
+  assert.equal(glsLike.carrier, PackageCarrier.GLS);
+  assert.equal(glsLike.validationStatus, 'NEEDS_CONFIRMATION');
 
-  const inpostLike = classifySingleToken('630123456789012345678901', 'INPOST');
-  assert.notEqual(inpostLike.carrier, PackageCarrier.INPOST);
+  const inpostCtx = classifySingleToken('630123456789012345678901', 'INPOST');
+  assert.equal(inpostCtx.carrier, PackageCarrier.INPOST);
+  assert.equal(inpostCtx.validationStatus, 'VALID');
+
+  const inpostNoCtx = classifySingleToken('630123456789012345678901', '');
+  assert.equal(inpostNoCtx.carrier, PackageCarrier.INPOST);
+  assert.equal(inpostNoCtx.validationStatus, 'NEEDS_CONFIRMATION');
 });
 
 test('isDemoOrTestText, cleanDhlOnly i repairOcrAwbToken (>=60% digit-like)', () => {
@@ -69,12 +97,14 @@ test('isDemoOrTestText, cleanDhlOnly i repairOcrAwbToken (>=60% digit-like)', ()
   assert.equal(repairOcrAwbToken('ABCDE123'), 'ABCDE123');
 });
 
-test('TrackingModal generuje bezpieczne URL HTTPS wyłącznie dla DHL i FedEx', () => {
+test('TrackingModal generuje bezpieczne URL HTTPS dla DHL, FedEx, DPD, GLS i InPost', () => {
   const urls = buildSafeTrackingUrls('JJD00034011223344');
   assert.equal(urls.valid, true);
   assert.ok(urls.dhlUrl?.startsWith('https://www.dhl.com/'));
   assert.ok(urls.fedexUrl?.startsWith('https://www.fedex.com/'));
-  assert.equal('dpdUrl' in urls, false);
+  assert.ok(urls.dpdUrl?.startsWith('https://tracktrace.dpd.com.pl/'));
+  assert.ok(urls.glsUrl?.startsWith('https://gls-group.com/'));
+  assert.ok(urls.inpostUrl?.startsWith('https://inpost.pl/'));
 });
 
 test('xlsxStreamParser odrzuca plik bez nagłówka PK\\x03\\x04, OCR 429 cooldown 5..600s i scanner cooldown', () => {

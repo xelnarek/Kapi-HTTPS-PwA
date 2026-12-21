@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, Database, HardDrive, Printer, RefreshCw, Shiel
 import { getLastStorageError } from '../../../utils/storageQuota';
 import { isFirebaseConfigured } from '../../../config/env';
 import { isQuotaExceededError, kapiDb, QUOTA_EXCEEDED_MESSAGE_PL } from '../../../db/kapiDb';
+import { BackendUrlConfigRow } from './BackendUrlConfigRow';
 
 interface DiagnosticsSnapshot {
   dexieVersion: number;
@@ -328,6 +329,7 @@ export function DiagnosticsPanel({
             {zebraOnline ? 'Online' : 'Offline'} (kolejka: {zebraQueuedCount})
           </dd>
         </dl>
+        <BackendUrlConfigRow />
         <button
           type="button"
           onClick={onCheckSwUpdate}

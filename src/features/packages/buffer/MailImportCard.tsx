@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Clock, FlaskConical, Inbox, Mail, RefreshCw, Server, Settings2, X } from 'lucide-react';
-import { fetchServerImapEmails, fetchServerMailStatus, type ServerMailStatus } from '../../../services/ocrApiClient';
+import {
+  fetchServerImapEmails,
+  fetchServerMailStatus,
+  testServerImapConnection,
+  type ServerMailStatus,
+} from '../../../services/ocrApiClient';
 import { PackageStatus } from '../../../types/packages';
 import { parseAwbInput, type ParsedAwbResult } from '../../../utils/awbValidator';
 
@@ -19,6 +24,7 @@ interface ImapMetaPrefs {
   port: string;
   login: string;
   subjectFilter: string;
+  unseenOnly: boolean;
 }
 
 const PRESETS: Record<ImapMetaPrefs['preset'], { label: string; host: string; port: string }> = {
@@ -38,12 +44,20 @@ function loadImapMeta(): ImapMetaPrefs {
         port: typeof p.port === 'string' && /^\d{1,5}$/.test(p.port) ? p.port : '993',
         login: typeof p.login === 'string' ? p.login.trim().slice(0, 120) : '',
         subjectFilter: typeof p.subjectFilter === 'string' ? p.subjectFilter.trim().slice(0, 120) : '',
+        unseenOnly: Boolean(p.unseenOnly),
       };
     }
   } catch {
     // ignore
   }
-  return { preset: 'GMAIL', host: 'imap.gmail.com', port: '993', login: '', subjectFilter: '' };
+  return {
+    preset: 'GMAIL',
+    host: 'imap.gmail.com',
+    port: '993',
+    login: '',
+    subjectFilter: '',
+    unseenOnly: false,
+  };
 }
 
 interface MailImportCardProps {
@@ -77,7 +91,10 @@ export function MailImportCard({
   const handleFetchServerImap = async () => {
     setFetchingImap(true);
     try {
-      const res = await fetchServerImapEmails(meta.subjectFilter);
+      const res = await fetchServerImapEmails({
+        subjectFilter: meta.subjectFilter,
+        unseenOnly: meta.unseenOnly,
+      });
       if (!res.ok) {
         onNotify('warn', res.error ?? 'Nie udało się pobrać wiadomości IMAP.');
         return;
@@ -87,6 +104,20 @@ export function MailImportCard({
         return;
       }
       onServerMailAwbs?.(res.awbs, 'BUFFER');
+    } finally {
+      setFetchingImap(false);
+    }
+  };
+
+  const handleTestServerImap = async () => {
+    setFetchingImap(true);
+    try {
+      const res = await testServerImapConnection();
+      if (!res.ok) {
+        onNotify('err', res.error ?? 'Test połączenia IMAP nie powiódł się.');
+        return;
+      }
+      onNotify('ok', `IMAP OK: skrzynka ${res.mailbox ?? 'INBOX'} (${res.totalMessages ?? 0} wiadomości).`);
     } finally {
       setFetchingImap(false);
     }
@@ -304,11 +335,21 @@ export function MailImportCard({
               />
             </label>
 
+            <label className="flex items-center gap-2 text-[11px] text-[#97A3B4] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={meta.unseenOnly}
+                onChange={(e) => setMeta((p) => ({ ...p, unseenOnly: e.target.checked }))}
+                className="w-3.5 h-3.5 accent-[#6B9EC8]"
+              />
+              <span>Pobieraj wyłącznie nieprzeczytane wiadomości (UNSEEN)</span>
+            </label>
+
             <div className="rounded-lg bg-[#0F1318] border border-[#D6983A]/40 p-2.5 text-[11px] text-[#97A3B4] leading-snug">
-              <strong className="text-[#D6983A]">Bezpieczeństwo PWA:</strong> aplikacja przeglądarkowa nie zapisuje hasła poczty w pamięci urządzenia i nie otwiera surowego portu TCP 993. Automatyczne pobieranie realizuj przez backend/Cloud Function z sekretem serwerowym (<code className="font-mono text-[#E3E8EF]">docs/functions-templates/imapBookingIngest.md</code>).
+              <strong className="text-[#D6983A]">Bezpieczeństwo PWA:</strong> aplikacja przeglądarkowa nie zapisuje hasła poczty w pamięci urządzenia. Poświadczenia IMAP/SMTP ustawia się po stronie serwera.
             </div>
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-3 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
@@ -318,10 +359,18 @@ export function MailImportCard({
               </button>
               <button
                 type="button"
+                disabled={fetchingImap}
+                onClick={() => void handleTestServerImap()}
+                className="min-h-[42px] rounded-xl bg-[#141920] border border-[#6B9EC8]/60 text-[12px] font-semibold text-[#6B9EC8] disabled:opacity-45"
+              >
+                Test IMAP
+              </button>
+              <button
+                type="button"
                 onClick={handleSaveMeta}
                 className="min-h-[42px] rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] text-[#0B0E12] text-[12px] font-bold"
               >
-                Zapisz profil
+                Zapisz
               </button>
             </div>
           </div>

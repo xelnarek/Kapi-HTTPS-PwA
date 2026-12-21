@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, FileSearch, Image as ImageIcon, ShieldAlert, Sparkles } from 'lucide-react';
+import { runLocalOfflineOcr } from '../../../services/localOcrService';
 import { requestServerLabelOcr } from '../../../services/ocrApiClient';
 import { decodeBarcodeFromImageFile } from '../../../services/scannerService';
 import type { ParsedAwbResult } from '../../../utils/awbValidator';
+import { fuseOcrCandidates } from '../../../utils/ocrFusion';
 import { enhanceImageForOcr } from '../../../utils/ocrImageEnhancer';
+import { OCR_AI_MAX_PX } from '../../../utils/ocrPixelFilters';
 import { OcrDebugModal, type OcrDebugPayload } from './OcrDebugModal';
 
 interface PhotoScanCardProps {
@@ -14,6 +17,7 @@ interface PhotoScanCardProps {
 
 export function PhotoScanCard({ ocrStatusReason, onDecoded, onNotify }: PhotoScanCardProps) {
   const [busy, setBusy] = useState(false);
+  const [progressPct, setProgressPct] = useState<number | null>(null);
   const [aiConsent, setAiConsent] = useState(false);
   const [cooldownLeftSec, setCooldownLeftSec] = useState(0);
   const [debugPayload, setDebugPayload] = useState<OcrDebugPayload | null>(null);
@@ -30,23 +34,60 @@ export function PhotoScanCard({ ocrStatusReason, onDecoded, onNotify }: PhotoSca
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
+    setProgressPct(0);
     try {
-      const result = await decodeBarcodeFromImageFile(file);
-      if (result) {
-        onDecoded(result);
+      const barcode = await decodeBarcodeFromImageFile(file);
+      if (barcode && barcode.valid && barcode.validationStatus === 'VALID') {
+        onDecoded(barcode);
         return;
       }
-      const enhanced = await enhanceImageForOcr(file).catch(() => null);
+
+      const enhanced = await enhanceImageForOcr(file, {
+        includeBinaryAndStrips: true,
+      }).catch(() => null);
+
+      if (!enhanced) {
+        setDebugPayload({
+          title: 'Podgląd OCR / Fallback',
+          rawText: barcode?.raw ?? '',
+          candidates: barcode ? [barcode] : [],
+          requiresConfirmation: true,
+          note: 'Nie udało się przetworzyć obrazu — wklej tekst ze schowka lub spróbuj ponownie.',
+        });
+        return;
+      }
+
+      const localOcr = await runLocalOfflineOcr(enhanced, (pct) => setProgressPct(pct));
+      const fused = fuseOcrCandidates({
+        barcodeResults: barcode ? [barcode] : [],
+        localOcrText: localOcr.rawText,
+        localOcrConfidence: localOcr.meanConfidence,
+      });
+
+      if (fused.best && !fused.requiresConfirmation && fused.candidates.length === 1) {
+        onDecoded(fused.best);
+        onNotify('ok', `Offline OCR rozpoznał ${fused.best.awb} (${fused.best.carrier}).`);
+        return;
+      }
+
       setDebugPayload({
-        title: 'Podgląd OCR / Fallback',
-        previewDataUrl: enhanced?.dataUrl,
-        dimensionsLabel: enhanced ? `${enhanced.width}×${enhanced.height}px` : undefined,
-        rawText: '',
-        candidates: [],
-        note: 'Nie znaleziono kodu kreskowego offline — popraw/wklej tekst ze schowka lub uruchom AI OCR.',
+        title: localOcr.ok ? 'Lokalny OCR Offline (Tesseract)' : 'Podgląd OCR / Fallback',
+        previewDataUrl: enhanced.dataUrl,
+        binaryPreviewUrl: enhanced.binaryDataUrl,
+        dimensionsLabel: `${enhanced.width}×${enhanced.height}px`,
+        stripsCount: enhanced.stripDataUrls?.length ?? 1,
+        rawText: fused.combinedRawText || localOcr.rawText,
+        candidates: fused.candidates,
+        requiresConfirmation: fused.requiresConfirmation,
+        note: !localOcr.ok
+          ? `Lokalny OCR: ${localOcr.error ?? 'błąd silnika'} — popraw tekst ręcznie lub użyj AI OCR.`
+          : fused.candidates.length === 0
+            ? 'Brak pewnego numeru AWB po lokalnym OCR — sprawdź tekst lub uruchom AI OCR.'
+            : `Rozpoznano offline w ${localOcr.durationMs} ms (${Math.round(localOcr.meanConfidence * 100)}% pewności). Zatwierdź przed zapisem.`,
       });
     } finally {
       setBusy(false);
+      setProgressPct(null);
       if (cameraInputRef.current) cameraInputRef.current.value = '';
       if (galleryInputRef.current) galleryInputRef.current.value = '';
     }
@@ -56,33 +97,45 @@ export function PhotoScanCard({ ocrStatusReason, onDecoded, onNotify }: PhotoSca
     if (!file) return;
     setBusy(true);
     try {
-      const enhanced = await enhanceImageForOcr(file).catch(() => null);
+      const enhanced = await enhanceImageForOcr(file, {
+        maxPx: OCR_AI_MAX_PX,
+        includeBinaryAndStrips: true,
+      }).catch(() => null);
       const uploadFile = enhanced
         ? new File([enhanced.blob], file.name || 'ocr.jpg', { type: 'image/jpeg' })
         : file;
       const res = await requestServerLabelOcr(uploadFile, aiConsent);
       if (!res.ok) {
         if (res.retryAfterSec) setCooldownLeftSec(res.retryAfterSec);
+        const localFallback = enhanced ? await runLocalOfflineOcr(enhanced) : null;
+        const fused = fuseOcrCandidates({
+          localOcrText: localFallback?.rawText,
+          localOcrConfidence: localFallback?.meanConfidence,
+        });
         setDebugPayload({
-          title: 'Diagnostyka OCR (fallback)',
+          title: 'Diagnostyka OCR (lokalny fallback)',
           previewDataUrl: enhanced?.dataUrl,
+          binaryPreviewUrl: enhanced?.binaryDataUrl,
           dimensionsLabel: enhanced ? `${enhanced.width}×${enhanced.height}px` : undefined,
-          rawText: '',
-          candidates: [],
-          note: res.error ?? 'AI OCR niedostępne — użyj schowka lub popraw ręcznie.',
+          rawText: fused.combinedRawText,
+          candidates: fused.candidates,
+          requiresConfirmation: true,
+          note: res.error ?? 'AI OCR niedostępne — użyto lokalnego OCR / schowka.',
         });
         return;
       }
-      const all = res.results ?? [];
+
+      const fused = fuseOcrCandidates({ aiResults: res.results ?? [] });
       setDebugPayload({
-        title: 'Wynik AI OCR (podgląd)',
+        title: 'Wynik AI OCR + walidator',
         previewDataUrl: enhanced?.dataUrl,
+        binaryPreviewUrl: enhanced?.binaryDataUrl,
         dimensionsLabel: enhanced ? `${enhanced.width}×${enhanced.height}px` : undefined,
-        rawText: all.map((r) => r.raw || r.awb).join('\n'),
-        candidates: all,
+        rawText: res.rawText || fused.combinedRawText,
+        candidates: fused.candidates,
+        requiresConfirmation: fused.requiresConfirmation,
       });
-      const valid = all.filter((r) => r.valid);
-      if (valid.length === 0) {
+      if (fused.candidates.length === 0) {
         onNotify('warn', 'AI OCR nie rozpoznał poprawnego numeru AWB — sprawdź etykietę w oknie podglądu.');
       }
     } finally {
@@ -98,7 +151,7 @@ export function PhotoScanCard({ ocrStatusReason, onDecoded, onNotify }: PhotoSca
           <div className="flex items-center gap-2 min-w-0">
             <Camera className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
             <h3 className="text-[12px] font-semibold uppercase tracking-wide text-[#E3E8EF] truncate">
-              Zdjęcie OCR / Galeria
+              Zdjęcie OCR / Galeria {progressPct !== null ? `(${progressPct}%)` : ''}
             </h3>
           </div>
           <button
@@ -108,7 +161,7 @@ export function PhotoScanCard({ ocrStatusReason, onDecoded, onNotify }: PhotoSca
                 title: 'Diagnostyka OCR / Schowek',
                 rawText: '',
                 candidates: [],
-                note: 'Wklej tekst ze schowka lub uruchom skanowanie etykiety (obraz przygotowywany: max 1800 px, szarość, kontrast 1.32).',
+                note: 'Wklej tekst ze schowka lub uruchom skanowanie etykiety (lokalny Tesseract offline + kontrast 1.32 + binaryzacja Otsu).',
               })
             }
             className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-[#0F1318] border border-[#26303D] hover:border-[#6B9EC8] text-[#6B9EC8] shrink-0 flex items-center gap-1"
@@ -126,7 +179,7 @@ export function PhotoScanCard({ ocrStatusReason, onDecoded, onNotify }: PhotoSca
             className="min-h-[42px] px-2 rounded-xl bg-[#1B222C] hover:bg-[#232C38] border border-[#313E50] disabled:opacity-45 text-[11px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-1"
           >
             <Camera className="w-3.5 h-3.5 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-            <span>{busy ? '…' : 'ZDJĘCIE'}</span>
+            <span>{busy ? 'OCR…' : 'ZDJĘCIE'}</span>
           </button>
           <button
             type="button"
@@ -155,7 +208,7 @@ export function PhotoScanCard({ ocrStatusReason, onDecoded, onNotify }: PhotoSca
             onChange={(e) => setAiConsent(e.target.checked)}
             className="w-3.5 h-3.5 accent-[#6B9EC8]"
           />
-          <span>Zgoda operatora: wyślij zdjęcie etykiety (1800 px, szarość) do proxy AI OCR</span>
+          <span>Zgoda operatora: wyślij zdjęcie etykiety (1600 px, szarość) do proxy AI OCR</span>
         </label>
 
         <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => void handleFile(e.target.files?.[0])} />
@@ -165,7 +218,7 @@ export function PhotoScanCard({ ocrStatusReason, onDecoded, onNotify }: PhotoSca
         {ocrStatusReason && (
           <div className="flex items-start gap-2 rounded-lg bg-[#0F1318] border border-[#26303D] p-2 text-[11px] text-[#8896AA]">
             <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#8896AA]" aria-hidden="true" />
-            <span>Kody kreskowe i QR działają lokalnie offline; OCR online wymaga proxy serwera lub schowka w OCR Debug.</span>
+            <span>Kody kreskowe i lokalny Tesseract OCR działają offline; AI OCR wymaga proxy serwera i zgody operatora.</span>
           </div>
         )}
       </section>

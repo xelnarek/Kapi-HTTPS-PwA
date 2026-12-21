@@ -56,21 +56,41 @@ export default defineConfig(() => {
         },
         workbox: {
           navigateFallbackDenylist: [/^\/__\//],
-          globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2,gz}'],
           cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         },
         devOptions: {
           enabled: false,
         },
       }),
       {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
+        name: 'sync-tesseract-and-assets',
+        buildStart(): void {
+          const publicDir = path.resolve(__dirname, 'public/tesseract');
+          fs.mkdirSync(publicDir, { recursive: true });
+          const pairs: Array<[string, string]> = [
+            ['node_modules/tesseract.js/dist/worker.min.js', 'worker.min.js'],
+            ['node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js', 'tesseract-core-lstm.wasm.js'],
+            ['node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.js'],
+            ['node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js', 'tesseract-core-relaxedsimd-lstm.wasm.js'],
+            ['node_modules/tesseract.js-core/tesseract-core.wasm.js', 'tesseract-core.wasm.js'],
+            ['node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', 'eng.traineddata.gz'],
+          ];
+          for (const [srcRel, dstName] of pairs) {
+            const src = path.resolve(__dirname, srcRel);
+            const dst = path.join(publicDir, dstName);
+            if (!fs.existsSync(src)) continue;
+            const srcStat = fs.statSync(src);
+            if (fs.existsSync(dst)) {
+              const dstStat = fs.statSync(dst);
+              if (dstStat.size === srcStat.size && dstStat.mtimeMs >= srcStat.mtimeMs) continue;
+            }
+            fs.copyFileSync(src, dst);
           }
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
           const distDir = path.resolve(__dirname, 'dist');
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');

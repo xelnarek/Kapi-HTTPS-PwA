@@ -95,20 +95,30 @@ export function validateZebraBridgeUrl(rawUrl: string): BridgeValidationResult {
   };
 }
 
+export interface BridgeHostStatus {
+  online: boolean;
+  paused?: boolean;
+  paperOut?: boolean;
+  ribbonOut?: boolean;
+  headUp?: boolean;
+  bufferFull?: boolean;
+  ramCorrupt?: boolean;
+  underTemp?: boolean;
+  overTemp?: boolean;
+  labelsRemaining?: number;
+  hasBlockingAlert?: boolean;
+  summaryMessage?: string;
+}
+
 export interface BridgeRequestResult {
   ok: boolean;
   status?: number;
+  uncertainDelivery?: boolean;
   error?: string;
-  hostStatus?: {
-    online: boolean;
-    paused?: boolean;
-    paperOut?: boolean;
-    ribbonOut?: boolean;
-    headUp?: boolean;
-  };
+  hostStatus?: BridgeHostStatus;
 }
 
-export async function pingZebraBridge(rawUrl: string): Promise<BridgeRequestResult> {
+export async function pingZebraBridge(rawUrl: string, bridgeToken?: string): Promise<BridgeRequestResult> {
   const valid = validateZebraBridgeUrl(rawUrl);
   if (!valid.ok || !valid.normalizedUrl) {
     return { ok: false, error: valid.error ?? 'Nieprawidłowy adres mostka.' };
@@ -117,13 +127,16 @@ export async function pingZebraBridge(rawUrl: string): Promise<BridgeRequestResu
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), BRIDGE_TIMEOUT_MS);
   try {
+    const headers: Record<string, string> = {};
+    if (bridgeToken?.trim()) headers.Authorization = `Bearer ${bridgeToken.trim()}`;
     const res = await fetch(`${valid.normalizedUrl}/health`, {
       method: 'GET',
+      headers,
       credentials: 'omit',
       redirect: 'error',
       signal: controller.signal,
     });
-    const body = (await res.json().catch(() => null)) as { status?: BridgeRequestResult['hostStatus'] } | null;
+    const body = (await res.json().catch(() => null)) as { status?: BridgeHostStatus } | null;
     if (res.status >= 200 && res.status < 300) {
       return { ok: true, status: res.status, hostStatus: body?.status };
     }
@@ -141,7 +154,11 @@ export async function pingZebraBridge(rawUrl: string): Promise<BridgeRequestResu
   }
 }
 
-export async function sendZplToBridge(rawUrl: string, zplPayload: string): Promise<BridgeRequestResult> {
+export async function sendZplToBridge(
+  rawUrl: string,
+  zplPayload: string,
+  opts?: { jobKey?: string; verifyBeforePrint?: boolean; bridgeToken?: string },
+): Promise<BridgeRequestResult> {
   const valid = validateZebraBridgeUrl(rawUrl);
   if (!valid.ok || !valid.normalizedUrl) {
     return { ok: false, error: valid.error ?? 'Nieprawidłowy adres mostka.' };
@@ -150,24 +167,39 @@ export async function sendZplToBridge(rawUrl: string, zplPayload: string): Promi
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), BRIDGE_TIMEOUT_MS);
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'text/plain; charset=utf-8' };
+    if (opts?.verifyBeforePrint) headers['X-Zebra-Verify'] = '1';
+    if (opts?.jobKey) headers['X-Zebra-Job-Key'] = opts.jobKey;
+    if (opts?.bridgeToken?.trim()) headers.Authorization = `Bearer ${opts.bridgeToken.trim()}`;
+
     const res = await fetch(`${valid.normalizedUrl}/print`, {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      headers,
       body: zplPayload,
       credentials: 'omit',
       redirect: 'error',
       signal: controller.signal,
     });
+    const body = (await res.json().catch(() => null)) as {
+      uncertainDelivery?: boolean;
+      error?: string;
+    } | null;
     if (res.status >= 200 && res.status < 300) {
       return { ok: true, status: res.status };
     }
-    return { ok: false, status: res.status, error: `Mostek odrzucił wydruk (HTTP ${res.status}).` };
+    return {
+      ok: false,
+      status: res.status,
+      uncertainDelivery: Boolean(body?.uncertainDelivery),
+      error: body?.error ?? `Mostek odrzucił wydruk (HTTP ${res.status}).`,
+    };
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
     return {
       ok: false,
+      uncertainDelivery: isAbort,
       error: isAbort
-        ? 'Przekroczono limit czasu (4 s) podczas wysyłki etykiety.'
+        ? 'Przekroczono limit czasu (4 s) podczas wysyłki — zweryfikuj drukarkę przed ponowieniem.'
         : 'Nie udało się wysłać ZPL do mostka LAN.',
     };
   } finally {

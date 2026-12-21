@@ -4,6 +4,7 @@ import type { Department, GlobalTab, PaczkiTab } from '../types/auth';
 import type { ConnectionState } from '../types/sync';
 import { TopBar } from './TopBar';
 import { BottomBar } from './BottomBar';
+import { StorageHealthBanner } from './StorageHealthBanner';
 
 interface AppShellProps {
   title: string;
@@ -104,6 +105,8 @@ export function AppShell({
           </div>
         </div>
       )}
+
+      <StorageHealthBanner />
 
       {updateAvailable && (
         <div

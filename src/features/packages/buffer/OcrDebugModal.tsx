@@ -1,13 +1,17 @@
 import { useState } from 'react';
-import { ClipboardPaste, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ClipboardPaste, Sparkles, X } from 'lucide-react';
 import { parseAwbInput, type ParsedAwbResult } from '../../../utils/awbValidator';
+import type { FusedOcrCandidate } from '../../../utils/ocrFusion';
 
 export interface OcrDebugPayload {
   title: string;
   previewDataUrl?: string;
+  binaryPreviewUrl?: string;
   dimensionsLabel?: string;
+  stripsCount?: number;
   rawText: string;
-  candidates: ParsedAwbResult[];
+  candidates: Array<ParsedAwbResult | FusedOcrCandidate>;
+  requiresConfirmation?: boolean;
   note?: string;
 }
 
@@ -20,10 +24,12 @@ interface OcrDebugModalProps {
 export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModalProps) {
   const [editedText, setEditedText] = useState(payload?.rawText ?? '');
   const [lastPayload, setLastPayload] = useState<OcrDebugPayload | null>(payload);
+  const [showBinary, setShowBinary] = useState(false);
 
   if (payload !== lastPayload) {
     setLastPayload(payload);
     setEditedText(payload?.rawText ?? '');
+    setShowBinary(false);
   }
 
   if (!payload) return null;
@@ -34,13 +40,15 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
       ? payload.candidates
       : parsedFromText;
   const validCandidates = effectiveCandidates.filter((c) => c.valid);
+  const activePreview =
+    showBinary && payload.binaryPreviewUrl ? payload.binaryPreviewUrl : payload.previewDataUrl;
 
   const handlePasteClipboard = async () => {
     try {
       const clip = await navigator.clipboard.readText();
       if (clip.trim()) setEditedText(clip);
     } catch {
-      // ignore clipboard denial
+      // ignoruj odmowę schowka
     }
   };
 
@@ -70,19 +78,38 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
           </button>
         </div>
 
+        {payload.requiresConfirmation && (
+          <div className="rounded-lg bg-[#2A2013] border border-[#D6983A]/60 p-2.5 flex items-start gap-2 text-[11px] text-[#F2D399]">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#D6983A]" aria-hidden="true" />
+            <span>Niska pewność odczytu lub niezweryfikowany przewoźnik — sprawdź numery przed dodaniem do bufora.</span>
+          </div>
+        )}
+
         {payload.note && (
           <div className="rounded-lg bg-[#0F1318] border border-[#D6983A]/45 p-2.5 text-[11px] text-[#E3E8EF]">
             {payload.note}
           </div>
         )}
 
-        {payload.previewDataUrl && (
-          <div className="space-y-1">
-            <div className="text-[11px] text-[#8896AA]">
-              Obraz po obróbce OCR (szarość, kontrast 1.32{payload.dimensionsLabel ? `, ${payload.dimensionsLabel}` : ''})
+        {activePreview && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#8896AA]">
+              <span>
+                Obróbka OCR (szarość, kontrast 1.32{payload.dimensionsLabel ? `, ${payload.dimensionsLabel}` : ''}
+                {payload.stripsCount && payload.stripsCount > 1 ? `, ${payload.stripsCount} pasy` : ''})
+              </span>
+              {payload.binaryPreviewUrl && (
+                <button
+                  type="button"
+                  onClick={() => setShowBinary((v) => !v)}
+                  className="px-2 py-0.5 rounded bg-[#141920] border border-[#313E50] text-[10px] font-semibold text-[#6B9EC8]"
+                >
+                  {showBinary ? 'Pokaż szarość' : 'Pokaż Otsu B/W'}
+                </button>
+              )}
             </div>
             <img
-              src={payload.previewDataUrl}
+              src={activePreview}
               alt="Podgląd obrazu OCR"
               className="w-full max-h-48 object-contain rounded-lg bg-[#0B0E12] border border-[#26303D]"
             />
@@ -122,23 +149,35 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
               Brak rozpoznanych numerów AWB — edytuj tekst powyżej lub użyj przycisku Wklej schowek.
             </div>
           ) : (
-            <div className="space-y-1.5 max-h-40 overflow-y-auto">
-              {effectiveCandidates.map((c) => (
-                <div
-                  key={c.awb}
-                  className="rounded-lg bg-[#0F1318] border border-[#26303D] px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]"
-                >
-                  <div className="min-w-0">
-                    <div className="font-mono font-bold text-[#E3E8EF] truncate">{c.awb}</div>
-                    <div className="text-[#8896AA]">
-                      {c.carrier} · pkt {c.ocrScore ?? 0} · conf {Math.round((c.confidence ?? 0) * 100)}%
+            <div className="space-y-1.5 max-h-44 overflow-y-auto">
+              {effectiveCandidates.map((c) => {
+                const sources = 'sources' in c && Array.isArray(c.sources) ? c.sources.join('+') : '';
+                return (
+                  <div
+                    key={c.awb}
+                    className="rounded-lg bg-[#0F1318] border border-[#26303D] px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-[#E3E8EF] truncate">{c.awb}</div>
+                      <div className="text-[#8896AA] truncate">
+                        {c.carrier} · {c.validationStatus} · conf {Math.round((c.confidence ?? 0) * 100)}%
+                        {sources ? ` · ${sources}` : ''}
+                      </div>
                     </div>
+                    <span
+                      className={`font-semibold shrink-0 ${
+                        c.validationStatus === 'VALID'
+                          ? 'text-[#3BB273]'
+                          : c.valid
+                            ? 'text-[#D6983A]'
+                            : 'text-[#E06C6C]'
+                      }`}
+                    >
+                      {c.validationStatus === 'VALID' ? 'OK' : c.valid ? 'SPRAWDŹ' : 'BŁĄD'}
+                    </span>
                   </div>
-                  <span className={`font-semibold shrink-0 ${c.valid ? 'text-[#3BB273]' : 'text-[#E06C6C]'}`}>
-                    {c.valid ? 'OK' : 'BŁĄD'}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

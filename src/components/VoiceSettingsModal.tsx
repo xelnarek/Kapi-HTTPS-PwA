@@ -8,6 +8,11 @@ import {
   subscribeDevicePrefs,
 } from '../config/devicePrefs';
 import { playTone, resumeAudioContext, speakPolish } from '../utils/feedback';
+import {
+  type AudioTuningPrefs,
+  loadAudioTuningPrefs,
+  saveAudioTuningPrefs,
+} from '../utils/feedbackPrefs';
 
 interface VoiceSettingsModalProps {
   open: boolean;
@@ -17,6 +22,7 @@ interface VoiceSettingsModalProps {
 
 export function VoiceSettingsModal({ open, onClose, onToast }: VoiceSettingsModalProps) {
   const [prefs, setPrefs] = useState<DevicePrefs>(() => loadDevicePrefs());
+  const [tuning, setTuning] = useState<AudioTuningPrefs>(() => loadAudioTuningPrefs());
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [hasLoadedVoices, setHasLoadedVoices] = useState(false);
 
@@ -263,7 +269,52 @@ export function VoiceSettingsModal({ open, onClose, onToast }: VoiceSettingsModa
                   className="w-4 h-4 accent-[#6B9EC8]"
                 />
               </label>
+              <div className="border-t border-[#26303D]" />
+              <label className="flex items-center justify-between cursor-pointer py-1">
+                <span className="text-[#E3E8EF]">Przerywaj poprzednią mowę przy nowym skanie</span>
+                <input
+                  type="checkbox"
+                  checked={tuning.interruptSpeech}
+                  onChange={(e) => setTuning(saveAudioTuningPrefs({ interruptSpeech: e.target.checked }))}
+                  className="w-4 h-4 accent-[#6B9EC8]"
+                />
+              </label>
             </div>
+          </section>
+
+          <section className="space-y-2 rounded-xl bg-[#141920] border border-[#26303D] p-3">
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[12px]">
+                <span className="text-[#E3E8EF]">Głośność tonów i lektora</span>
+                <span className="font-mono text-[#6B9EC8]">{Math.round(tuning.volume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={20}
+                max={100}
+                step={5}
+                value={Math.round(tuning.volume * 100)}
+                onChange={(e) => setTuning(saveAudioTuningPrefs({ volume: Number(e.target.value) / 100 }))}
+                className="w-full accent-[#6B9EC8]"
+              />
+            </label>
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[12px]">
+                <span className="text-[#E3E8EF]">Długość sygnału dźwiękowego</span>
+                <span className="font-mono text-[#6B9EC8]">{tuning.toneDurationScale.toFixed(1)}×</span>
+              </div>
+              <input
+                type="range"
+                min={7}
+                max={16}
+                step={1}
+                value={Math.round(tuning.toneDurationScale * 10)}
+                onChange={(e) =>
+                  setTuning(saveAudioTuningPrefs({ toneDurationScale: Number(e.target.value) / 10 }))
+                }
+                className="w-full accent-[#6B9EC8]"
+              />
+            </label>
           </section>
         </div>
 

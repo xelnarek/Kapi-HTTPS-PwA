@@ -8,8 +8,12 @@ import type {
   GateUnit,
 } from '../types/gate';
 import type { AtypicalRecord, AuditLogEntry, PackageRecord } from '../types/packages';
+import { loadDevicePrefs, saveDevicePrefs } from '../config/devicePrefs';
+import { loadHidConfig, saveHidConfig } from './hidConfig';
+import { loadAudioTuningPrefs, saveAudioTuningPrefs } from '../utils/feedbackPrefs';
 import {
   BACKUP_DOMAIN_LABELS,
+  type BackupDeviceSettings,
   type BackupDomainKey,
   type DomainPreviewStats,
   FULL_WMS_BACKUP_MAX_BYTES,
@@ -29,6 +33,7 @@ export {
   BACKUP_DOMAIN_LABELS,
   FULL_WMS_BACKUP_MAX_BYTES,
   FULL_WMS_BACKUP_SCHEMA_VERSION,
+  type BackupDeviceSettings,
   type BackupDomainKey,
   type DomainPreviewStats,
   type FullBackupApplySummary,
@@ -37,12 +42,16 @@ export {
   type FullWmsDomainsPayload,
 };
 
-export function buildFullWmsBackupJson(domains: FullWmsDomainsPayload): string {
+export function buildFullWmsBackupJson(
+  domains: FullWmsDomainsPayload,
+  deviceSettings?: BackupDeviceSettings,
+): string {
   const doc: FullWmsBackupDocument = {
     app: 'KapiKluskaWMS',
     schemaVersion: FULL_WMS_BACKUP_SCHEMA_VERSION,
     exportedAt: Date.now(),
     domains: sanitizeDomainsForExport(domains),
+    ...(deviceSettings ? { deviceSettings } : {}),
   };
   return JSON.stringify(doc, null, 2);
 }
@@ -84,7 +93,13 @@ async function loadAllDomainsFromDb(): Promise<FullWmsDomainsPayload> {
 }
 
 export async function exportFullWmsBackupFromDb(): Promise<string> {
-  return buildFullWmsBackupJson(await loadAllDomainsFromDb());
+  const domains = await loadAllDomainsFromDb();
+  const deviceSettings: BackupDeviceSettings = {
+    devicePrefs: loadDevicePrefs() as unknown as Record<string, unknown>,
+    hidConfig: loadHidConfig() as unknown as Record<string, unknown>,
+    audioTuning: loadAudioTuningPrefs() as unknown as Record<string, unknown>,
+  };
+  return buildFullWmsBackupJson(domains, deviceSettings);
 }
 
 export function previewFullWmsBackup(
@@ -164,10 +179,26 @@ export function previewFullWmsBackup(
     totalRejected += rejected;
   }
 
+  let deviceSettings: BackupDeviceSettings | undefined;
+  if (isPlainBackupRecord(parsed.deviceSettings)) {
+    deviceSettings = {
+      ...(isPlainBackupRecord(parsed.deviceSettings.devicePrefs)
+        ? { devicePrefs: parsed.deviceSettings.devicePrefs }
+        : {}),
+      ...(isPlainBackupRecord(parsed.deviceSettings.hidConfig)
+        ? { hidConfig: parsed.deviceSettings.hidConfig }
+        : {}),
+      ...(isPlainBackupRecord(parsed.deviceSettings.audioTuning)
+        ? { audioTuning: parsed.deviceSettings.audioTuning }
+        : {}),
+    };
+  }
+
   return {
     ok: true,
     exportedAt: numOr(parsed.exportedAt, Date.now()),
     stats,
+    ...(deviceSettings ? { deviceSettings } : {}),
     totalNew,
     totalDup,
     totalRejected,
@@ -226,6 +257,16 @@ export async function applyFullWmsBackupToDb(
       await writeDomain<AuditLogEntry>('auditLogs', (rows) => kapiDb.auditLogs.bulkPut(rows));
     },
   );
+
+  if (preview.deviceSettings?.devicePrefs) {
+    saveDevicePrefs(preview.deviceSettings.devicePrefs);
+  }
+  if (preview.deviceSettings?.hidConfig) {
+    saveHidConfig(preview.deviceSettings.hidConfig);
+  }
+  if (preview.deviceSettings?.audioTuning) {
+    saveAudioTuningPrefs(preview.deviceSettings.audioTuning);
+  }
 
   return summary;
 }

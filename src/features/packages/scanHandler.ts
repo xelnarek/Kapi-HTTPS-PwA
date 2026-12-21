@@ -65,7 +65,13 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Feedba
       continue;
     }
 
-    if (item.warning) warnCount++;
+    if (
+      item.warning ||
+      item.validationStatus === 'NEEDS_CONFIRMATION' ||
+      item.validationStatus === 'UNRECOGNIZED_CARRIER'
+    ) {
+      warnCount++;
+    }
     const colliTotal = item.colliTotal ?? (opts.multiEnabled ? opts.multiTotal : 1);
     await opts.repo.upsertPackage({
       awb: item.awb,
@@ -94,7 +100,7 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Feedba
   }
   if (warnCount > 0) {
     triggerScanFeedback('warn', 'Sprawdź etykietę');
-    opts.onNotify('warn', `Zapisano (${savedCount}), sprawdź ostrzeżenie sumy kontrolnej.`);
+    opts.onNotify('warn', `Zapisano (${savedCount}), sprawdź etykietę / potwierdź kod.`);
     return 'warn';
   }
   triggerScanFeedback(

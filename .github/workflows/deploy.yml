@@ -28,6 +28,7 @@ jobs:
       VITE_FIREBASE_REGION: ${{ secrets.VITE_FIREBASE_REGION }}
       VITE_FIREBASE_FUNCTIONS_REGION: ${{ secrets.VITE_FIREBASE_FUNCTIONS_REGION }}
       VITE_RECAPTCHA_SITE_KEY: ${{ secrets.VITE_RECAPTCHA_SITE_KEY }}
+      VITE_BACKEND_URL: ${{ secrets.VITE_BACKEND_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,6 +46,8 @@ jobs:
           else
             echo "::warning::Firebase secrets are incomplete or missing. The deployed PWA will use MOCK mode (local IndexedDB demo data)."
           fi
+      - name: Security dependency audit (summary)
+        run: npm audit --omit=dev --audit-level=high || true
       - name: Verify TypeScript, unit tests and production PWA build
         run: npm run verify
       - name: Upload Pages artifact

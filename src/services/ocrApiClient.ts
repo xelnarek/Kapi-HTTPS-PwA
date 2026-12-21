@@ -1,7 +1,6 @@
+import { getActiveApiBaseUrl } from '../config/apiConfig';
 import { getFirebaseBundle } from '../config/firebase';
 import type { ParsedAwbResult } from '../utils/awbValidator';
-
-const API_BASE = '/Kapi-HTTPS-PwA/api';
 
 async function buildAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
   const headers: Record<string, string> = { ...(extra ?? {}) };
@@ -20,6 +19,8 @@ async function buildAuthHeaders(extra?: Record<string, string>): Promise<Record<
 export interface ServerOcrResponse {
   ok: boolean;
   results?: ParsedAwbResult[];
+  rawText?: string;
+  modelUsed?: string;
   retryAfterSec?: number;
   error?: string;
 }
@@ -52,9 +53,10 @@ export async function requestServerLabelOcr(
     return { ok: false, error: 'Zaznacz zgodę operatora na wysłanie zdjęcia do AI OCR.' };
   }
   try {
+    const apiBase = getActiveApiBaseUrl();
     const { base64, mimeType } = await fileToBase64(file);
     const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-    const res = await fetch(`${API_BASE}/ocr/label`, {
+    const res = await fetch(`${apiBase}/ocr/label`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ imageBase64: base64, mimeType, operatorConsent }),
@@ -89,7 +91,7 @@ export async function fetchServerMailStatus(): Promise<ServerMailStatus | null> 
   try {
     const headers = await buildAuthHeaders();
     if (!headers.Authorization) return null;
-    const res = await fetch(`${API_BASE}/mail/status`, { headers });
+    const res = await fetch(`${getActiveApiBaseUrl()}/mail/status`, { headers });
     if (!res.ok) return null;
     return (await res.json()) as ServerMailStatus;
   } catch {
@@ -97,18 +99,53 @@ export async function fetchServerMailStatus(): Promise<ServerMailStatus | null> 
   }
 }
 
-export async function fetchServerImapEmails(subjectFilter: string): Promise<{
+export async function testServerImapConnection(): Promise<{
+  ok: boolean;
+  mailbox?: string;
+  totalMessages?: number;
+  error?: string;
+}> {
+  try {
+    const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
+    const res = await fetch(`${getActiveApiBaseUrl()}/mail/test`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      mailbox?: string;
+      totalMessages?: number;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error ?? `Test IMAP nieudany (HTTP ${res.status}).` };
+    }
+    return { ok: true, mailbox: data.mailbox, totalMessages: data.totalMessages };
+  } catch {
+    return { ok: false, error: 'Brak łączności z backendem IMAP.' };
+  }
+}
+
+export async function fetchServerImapEmails(
+  input: string | { subjectFilter?: string; unseenOnly?: boolean; maxMessages?: number },
+): Promise<{
   ok: boolean;
   awbs: ParsedAwbResult[];
   messagesCount: number;
   error?: string;
 }> {
+  const opts = typeof input === 'string' ? { subjectFilter: input } : input;
   try {
     const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-    const res = await fetch(`${API_BASE}/mail/fetch`, {
+    const res = await fetch(`${getActiveApiBaseUrl()}/mail/fetch`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ subjectFilter, maxMessages: 10 }),
+      body: JSON.stringify({
+        subjectFilter: opts.subjectFilter ?? '',
+        unseenOnly: opts.unseenOnly ?? false,
+        maxMessages: opts.maxMessages ?? 15,
+      }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
@@ -133,7 +170,7 @@ export async function sendServerSmtpReport(input: {
 }): Promise<{ ok: boolean; error?: string }> {
   try {
     const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-    const res = await fetch(`${API_BASE}/mail/send-report`, {
+    const res = await fetch(`${getActiveApiBaseUrl()}/mail/send-report`, {
       method: 'POST',
       headers,
       body: JSON.stringify(input),

@@ -1,8 +1,8 @@
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import express, { type Express, type Router } from 'express';
-import { checkTrustedOrigin } from './authMiddleware';
+import express, { type Express, type Request, type Router } from 'express';
+import { applyCorsHeaders } from './authMiddleware';
 
 export interface ZebraHostStatus {
   online: boolean;
@@ -12,7 +12,13 @@ export interface ZebraHostStatus {
   paperOut?: boolean;
   ribbonOut?: boolean;
   headUp?: boolean;
+  bufferFull?: boolean;
+  ramCorrupt?: boolean;
+  underTemp?: boolean;
+  overTemp?: boolean;
   labelsRemaining?: number;
+  hasBlockingAlert?: boolean;
+  summaryMessage?: string;
   raw?: string;
   error?: string;
 }
@@ -24,10 +30,20 @@ export interface ZebraPrintLog {
   ok: boolean;
   target: string;
   bytes?: number;
+  uncertainDelivery?: boolean;
   detail: string;
 }
 
+export interface SendRawZplResult {
+  ok: boolean;
+  bytesSent: number;
+  uncertainDelivery?: boolean;
+  blockedReason?: string;
+  error?: string;
+}
+
 const zebraLogs: ZebraPrintLog[] = [];
+const recentJobKeys = new Map<string, number>();
 let tcpMutex: Promise<void> = Promise.resolve();
 
 function appendZebraLog(entry: Omit<ZebraPrintLog, 'id' | 'at'>): void {
@@ -55,28 +71,72 @@ export function getZebraPrinterTarget(): { host: string; port: number } | null {
   return { host, port: Number.isFinite(port) && port > 0 ? port : 9100 };
 }
 
+function verifyZebraBridgeAuth(req: Request): boolean {
+  const expected = process.env.ZEBRA_BRIDGE_TOKEN?.trim() ?? '';
+  if (!expected) return true;
+  const auth = req.header('authorization') ?? '';
+  const bearer = /^Bearer\s+(.+)$/i.exec(auth.trim())?.[1]?.trim() ?? '';
+  const alt = (req.header('x-zebra-token') ?? '').trim();
+  return bearer === expected || alt === expected;
+}
+
 /**
- * Parsuje standardową odpowiedź Zebra `~HS` (3 linie rozdzielone przecinkami).
+ * Parsuje pełną 3-liniową odpowiedź Zebra `~HS` wraz z alarmami temperatury, bufora i RAM.
  */
 export function parseZebraHostStatusResponse(raw: string, host: string, port: number): ZebraHostStatus {
   const clean = raw.replace(/[\x02\x03]/g, '').trim();
   const lines = clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length === 0) {
-    return { online: true, host, port, raw: clean };
+    return { online: true, host, port, hasBlockingAlert: false, summaryMessage: 'Gotowa', raw: clean };
   }
   const line1 = lines[0]?.split(',') ?? [];
   const line2 = lines[1]?.split(',') ?? [];
+
+  const paperOut = line1[1] === '1';
+  const paused = line1[2] === '1';
+  const bufferFull = line1[5] === '1';
+  const ramCorrupt = line1[9] === '1';
+  const underTemp = line1[10] === '1';
+  const overTemp = line1[11] === '1';
+  const headUp = line2[2] === '1';
+  const ribbonOut = line2[3] === '1';
+
+  const rem1 = Number(line1[4]);
+  const rem2 = Number(line2[8]);
+  const labelsRemaining = Number.isFinite(rem1) ? rem1 : Number.isFinite(rem2) ? rem2 : undefined;
+
+  const alerts = [
+    paperOut ? 'brak etykiet' : '',
+    ribbonOut ? 'brak taśmy' : '',
+    headUp ? 'głowica otwarta' : '',
+    paused ? 'pauza' : '',
+    bufferFull ? 'bufor pełny' : '',
+    overTemp ? 'przegrzanie głowicy' : '',
+    underTemp ? 'niska temperatura' : '',
+    ramCorrupt ? 'błąd pamięci RAM' : '',
+  ].filter(Boolean);
+
   return {
     online: true,
     host,
     port,
-    paperOut: line1[1] === '1',
-    paused: line1[2] === '1',
-    labelsRemaining: Number.isFinite(Number(line1[4])) ? Number(line1[4]) : undefined,
-    headUp: line2[2] === '1',
-    ribbonOut: line2[3] === '1',
+    paperOut,
+    paused,
+    bufferFull,
+    ramCorrupt,
+    underTemp,
+    overTemp,
+    headUp,
+    ribbonOut,
+    labelsRemaining,
+    hasBlockingAlert: alerts.length > 0,
+    summaryMessage: alerts.length > 0 ? alerts.join(', ') : 'Gotowa',
     raw: clean,
   };
+}
+
+interface TcpExchangeError extends Error {
+  writeStarted?: boolean;
 }
 
 function tcpExchange(
@@ -90,14 +150,19 @@ function tcpExchange(
     const socket = net.createConnection({ host, port });
     let data = '';
     let settled = false;
+    let writeStarted = false;
 
     const finish = (err?: Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       socket.destroy();
-      if (err) reject(err);
-      else resolve(data);
+      if (err) {
+        (err as TcpExchangeError).writeStarted = writeStarted;
+        reject(err);
+      } else {
+        resolve(data);
+      }
     };
 
     const timer = setTimeout(() => {
@@ -106,9 +171,10 @@ function tcpExchange(
     }, timeoutMs);
 
     socket.on('connect', () => {
+      writeStarted = true;
       socket.write(payload, 'utf8', () => {
         if (!expectReply) {
-          setTimeout(() => finish(), 80);
+          setTimeout(() => finish(), 90);
         }
       });
     });
@@ -130,7 +196,12 @@ export async function queryZebraHostStatus(host: string, port = 9100): Promise<Z
     try {
       const raw = await tcpExchange(host, port, '~HS\r\n', true, 3000);
       const parsed = parseZebraHostStatusResponse(raw, host, port);
-      appendZebraLog({ action: 'STATUS', ok: true, target: `${host}:${port}`, detail: 'OK (~HS)' });
+      appendZebraLog({
+        action: 'STATUS',
+        ok: true,
+        target: `${host}:${port}`,
+        detail: parsed.summaryMessage ?? 'OK (~HS)',
+      });
       return parsed;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Drukarka Zebra nieosiągalna';
@@ -144,35 +215,72 @@ export async function sendRawZplTcp(
   host: string,
   port: number,
   zplPayload: string,
-): Promise<{ ok: boolean; bytesSent: number; error?: string }> {
+  opts?: { verifyBeforePrint?: boolean; jobKey?: string },
+): Promise<SendRawZplResult> {
   const bytesSent = Buffer.byteLength(zplPayload, 'utf8');
   return withZebraMutex(async () => {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        await tcpExchange(host, port, zplPayload, false, 4000);
-        appendZebraLog({
-          action: 'PRINT',
-          ok: true,
-          target: `${host}:${port}`,
-          bytes: bytesSent,
-          detail: `Wysłano ${bytesSent} B ZPL (próba ${attempt})`,
-        });
-        return { ok: true, bytesSent };
-      } catch (err) {
-        if (attempt === 2) {
-          const message = err instanceof Error ? err.message : 'Błąd transmisji TCP 9100';
-          appendZebraLog({
-            action: 'PRINT',
-            ok: false,
-            target: `${host}:${port}`,
-            bytes: bytesSent,
-            detail: message,
-          });
-          return { ok: false, bytesSent: 0, error: message };
-        }
+    const now = Date.now();
+    if (opts?.jobKey) {
+      const prevTs = recentJobKeys.get(opts.jobKey);
+      if (prevTs && now - prevTs < 60_000) {
+        return {
+          ok: false,
+          bytesSent: 0,
+          blockedReason: 'Odrzucono duplikat wydruku w oknie 60 s (użyj jawnego ponowienia).',
+          error: 'Zduplikowane zadanie wydruku — potwierdź przed ponownym wysłaniem.',
+        };
       }
     }
-    return { ok: false, bytesSent: 0, error: 'Nieznany błąd wysyłki ZPL' };
+
+    if (opts?.verifyBeforePrint) {
+      try {
+        const hsRaw = await tcpExchange(host, port, '~HS\r\n', true, 2500);
+        const status = parseZebraHostStatusResponse(hsRaw, host, port);
+        if (status.hasBlockingAlert) {
+          const reason = `Drukarka zgłasza blokadę: ${status.summaryMessage}.`;
+          appendZebraLog({ action: 'PRINT', ok: false, target: `${host}:${port}`, bytes: 0, detail: reason });
+          return { ok: false, bytesSent: 0, blockedReason: reason, error: reason };
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Nie można sprawdzić stanu ~HS przed drukiem.';
+        appendZebraLog({ action: 'PRINT', ok: false, target: `${host}:${port}`, bytes: 0, detail: msg });
+        return { ok: false, bytesSent: 0, error: msg };
+      }
+    }
+
+    // JEDNORAZOWA transmisja ZPL: nigdy nie powtarzaj ślepo zapisu, jeśli wysyłka mogła już dotrzeć do drukarki.
+    try {
+      await tcpExchange(host, port, zplPayload, false, 4000);
+      if (opts?.jobKey) recentJobKeys.set(opts.jobKey, now);
+      appendZebraLog({
+        action: 'PRINT',
+        ok: true,
+        target: `${host}:${port}`,
+        bytes: bytesSent,
+        detail: `Wysłano ${bytesSent} B ZPL`,
+      });
+      return { ok: true, bytesSent };
+    } catch (err) {
+      const writeStarted = Boolean((err as TcpExchangeError)?.writeStarted);
+      const baseMsg = err instanceof Error ? err.message : 'Błąd transmisji TCP 9100';
+      const detail = writeStarted
+        ? `Połączenie przerwane po rozpoczęciu transmisji (${baseMsg}) — sprawdź etykietę przed ponownym drukiem.`
+        : baseMsg;
+      appendZebraLog({
+        action: 'PRINT',
+        ok: false,
+        target: `${host}:${port}`,
+        bytes: writeStarted ? bytesSent : 0,
+        uncertainDelivery: writeStarted,
+        detail,
+      });
+      return {
+        ok: false,
+        bytesSent: writeStarted ? bytesSent : 0,
+        uncertainDelivery: writeStarted,
+        error: detail,
+      };
+    }
   });
 }
 
@@ -183,14 +291,12 @@ export function createZebraBridgeRouter(
   const resolveTarget = overrideTarget ?? getZebraPrinterTarget;
 
   router.use((req, res, next) => {
-    if (!checkTrustedOrigin(req)) {
-      res.status(403).json({ ok: false, error: 'Niedozwolony Origin dla mostka Zebra.' });
+    if (!applyCorsHeaders(req, res, 'X-Zebra-Token')) {
       return;
     }
-    const origin = req.header('origin');
-    if (origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
+    if (!verifyZebraBridgeAuth(req)) {
+      res.status(401).json({ ok: false, error: 'Wymagany poprawny token mostka Zebra (Bearer / X-Zebra-Token).' });
+      return;
     }
     next();
   });
@@ -234,8 +340,10 @@ export function createZebraBridgeRouter(
       res.status(400).json({ ok: false, error: 'Nieprawidłowy ładunek ZPL (wymagane ^XA...^XZ).' });
       return;
     }
-    const result = await sendRawZplTcp(target.host, target.port, payload);
-    res.status(result.ok ? 200 : 503).json(result);
+    const verifyBeforePrint = req.header('x-zebra-verify') === '1';
+    const jobKey = req.header('x-zebra-job-key')?.trim() || undefined;
+    const result = await sendRawZplTcp(target.host, target.port, payload, { verifyBeforePrint, jobKey });
+    res.status(result.ok ? 200 : result.uncertainDelivery ? 504 : 503).json(result);
   });
 
   return router;

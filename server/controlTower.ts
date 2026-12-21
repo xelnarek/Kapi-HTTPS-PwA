@@ -2,59 +2,21 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express, { type Express, type Router } from 'express';
 import { UserRole } from '../src/config/roles';
-import { type AuthedRequest, checkTrustedOrigin, requireFirebaseAuth } from './authMiddleware';
+import { type AuthedRequest, applyCorsHeaders, requireFirebaseAuth } from './authMiddleware';
+import { mountControlTowerOperationalRoutes } from './controlTowerRoutes';
+import { createControlTowerStore, recordTowerAudit, type TowerSnapshotData } from './controlTowerStore';
 import { getImapConfigFromEnv, getSmtpConfigFromEnv } from './mailService';
 import { isOcrProxyConfigured } from './ocrService';
 import { getZebraPrinterTarget } from './zebraBridge';
 
-export interface TowerSnapshotData {
-  updatedAt: number;
-  updatedByUid: string;
-  packagesCount: number;
-  atypicalCount: number;
-  deliveriesCount: number;
-  unitsCount: number;
-  dispatchesCount: number;
-  pendingOutboxCount: number;
-  deadLetterCount: number;
-}
-
-export interface TowerAuditEvent {
-  id: string;
-  at: number;
-  actorUid: string;
-  actorRole: string;
-  action: string;
-}
-
-let latestSnapshot: TowerSnapshotData | null = null;
-const towerEvents: TowerAuditEvent[] = [];
-
-function recordTowerEvent(actorUid: string, actorRole: string, action: string): void {
-  towerEvents.unshift({
-    id: `tw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    at: Date.now(),
-    actorUid,
-    actorRole,
-    action,
-  });
-  if (towerEvents.length > 100) towerEvents.length = 100;
-}
-
 export function createControlTowerRouter(): Router {
   const router = express.Router();
+  const store = createControlTowerStore();
 
   router.use((req, res, next) => {
-    if (!checkTrustedOrigin(req)) {
-      res.status(403).json({ ok: false, error: 'Niedozwolony Origin dla Control Tower.' });
-      return;
+    if (applyCorsHeaders(req, res)) {
+      next();
     }
-    const origin = req.header('origin');
-    if (origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
-    }
-    next();
   });
 
   // Minimalny publiczny status żywotności (zero danych operacyjnych i PII)
@@ -68,58 +30,76 @@ export function createControlTowerRouter(): Router {
   });
 
   // Status podsystemów (wymaga logowania WMS)
-  router.get('/status', requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE, UserRole.WAREHOUSE]), (req: AuthedRequest, res) => {
-    const imap = getImapConfigFromEnv();
-    const smtp = getSmtpConfigFromEnv();
-    const zebra = getZebraPrinterTarget();
-    recordTowerEvent(req.authUser!.uid, req.authUser!.role, 'TOWER_STATUS_READ');
-    res.json({
-      ok: true,
-      role: req.authUser!.role,
-      subsystems: {
-        ocrConfigured: isOcrProxyConfigured(),
-        imapConfigured: Boolean(imap),
-        smtpConfigured: Boolean(smtp),
-        zebraConfigured: Boolean(zebra),
-        zebraTarget: zebra ? `${zebra.host}:${zebra.port}` : null,
-      },
-      snapshot: latestSnapshot,
-    });
-  });
+  router.get(
+    '/status',
+    requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE, UserRole.WAREHOUSE]),
+    (req: AuthedRequest, res) => {
+      const imap = getImapConfigFromEnv();
+      const smtp = getSmtpConfigFromEnv();
+      const zebra = getZebraPrinterTarget();
+      recordTowerAudit(store, req.authUser!.uid, req.authUser!.role, 'TOWER_STATUS_READ');
+      res.json({
+        ok: true,
+        role: req.authUser!.role,
+        subsystems: {
+          ocrConfigured: isOcrProxyConfigured(),
+          imapConfigured: Boolean(imap),
+          smtpConfigured: Boolean(smtp),
+          zebraConfigured: Boolean(zebra),
+          zebraTarget: zebra ? `${zebra.host}:${zebra.port}` : null,
+        },
+        counts: {
+          packages: store.packages.size,
+          gateDeliveries: store.gateDeliveries.size,
+          t1Records: store.t1Records.size,
+        },
+        snapshot: store.latestSnapshot,
+      });
+    },
+  );
 
   // Odbiór telemetrii z terminali magazynowych (WAREHOUSE+)
-  router.post('/telemetry', requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE, UserRole.WAREHOUSE]), (req: AuthedRequest, res) => {
-    const body = (req.body ?? {}) as Partial<TowerSnapshotData>;
-    latestSnapshot = {
-      updatedAt: Date.now(),
-      updatedByUid: req.authUser!.uid,
-      packagesCount: Math.max(0, Math.round(Number(body.packagesCount ?? 0))),
-      atypicalCount: Math.max(0, Math.round(Number(body.atypicalCount ?? 0))),
-      deliveriesCount: Math.max(0, Math.round(Number(body.deliveriesCount ?? 0))),
-      unitsCount: Math.max(0, Math.round(Number(body.unitsCount ?? 0))),
-      dispatchesCount: Math.max(0, Math.round(Number(body.dispatchesCount ?? 0))),
-      pendingOutboxCount: Math.max(0, Math.round(Number(body.pendingOutboxCount ?? 0))),
-      deadLetterCount: Math.max(0, Math.round(Number(body.deadLetterCount ?? 0))),
-    };
-    recordTowerEvent(req.authUser!.uid, req.authUser!.role, 'TOWER_TELEMETRY_PUSH');
-    res.json({ ok: true, updatedAt: latestSnapshot.updatedAt });
-  });
+  router.post(
+    '/telemetry',
+    requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE, UserRole.WAREHOUSE]),
+    (req: AuthedRequest, res) => {
+      const body = (req.body ?? {}) as Partial<TowerSnapshotData>;
+      store.latestSnapshot = {
+        updatedAt: Date.now(),
+        updatedByUid: req.authUser!.uid,
+        packagesCount: Math.max(0, Math.round(Number(body.packagesCount ?? 0))),
+        atypicalCount: Math.max(0, Math.round(Number(body.atypicalCount ?? 0))),
+        deliveriesCount: Math.max(0, Math.round(Number(body.deliveriesCount ?? 0))),
+        unitsCount: Math.max(0, Math.round(Number(body.unitsCount ?? 0))),
+        dispatchesCount: Math.max(0, Math.round(Number(body.dispatchesCount ?? 0))),
+        pendingOutboxCount: Math.max(0, Math.round(Number(body.pendingOutboxCount ?? 0))),
+        deadLetterCount: Math.max(0, Math.round(Number(body.deadLetterCount ?? 0))),
+      };
+      recordTowerAudit(store, req.authUser!.uid, req.authUser!.role, 'TOWER_TELEMETRY_PUSH');
+      res.json({ ok: true, updatedAt: store.latestSnapshot.updatedAt });
+    },
+  );
 
   // Logi i audyt (wyłącznie MANAGER / ADMIN)
   router.get('/logs', requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER]), (req: AuthedRequest, res) => {
-    recordTowerEvent(req.authUser!.uid, req.authUser!.role, 'TOWER_LOGS_READ');
-    res.json({ ok: true, events: towerEvents.slice(0, 50) });
+    recordTowerAudit(store, req.authUser!.uid, req.authUser!.role, 'TOWER_LOGS_READ');
+    res.json({ ok: true, events: store.events.slice(0, 100) });
   });
 
   // Eksport migawki (OFFICE / MANAGER / ADMIN)
   router.get('/export', requireFirebaseAuth([UserRole.ADMIN, UserRole.MANAGER, UserRole.OFFICE]), (req: AuthedRequest, res) => {
-    recordTowerEvent(req.authUser!.uid, req.authUser!.role, 'TOWER_EXPORT');
+    recordTowerAudit(store, req.authUser!.uid, req.authUser!.role, 'TOWER_EXPORT');
     res.json({
       ok: true,
       exportedAt: Date.now(),
-      snapshot: latestSnapshot,
+      snapshot: store.latestSnapshot,
+      packagesCount: store.packages.size,
+      gateCount: store.gateDeliveries.size,
+      t1Count: store.t1Records.size,
     });
   });
+
+  mountControlTowerOperationalRoutes(router, store);
 
   return router;
 }
@@ -161,7 +141,7 @@ const TOWER_HTML = `<!doctype html>
 
 export function createControlTowerApp(): Express {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '2mb' }));
   app.use('/api/tower', createControlTowerRouter());
   app.get('/', (_req, res) => {
     res.type('html').send(TOWER_HTML);

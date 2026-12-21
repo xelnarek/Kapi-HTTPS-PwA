@@ -21,9 +21,19 @@ export enum PackageSector {
   BRAK = 'BRAK',
 }
 
+export type ScanValidationStatus =
+  | 'VALID'
+  | 'VALID_WARNING'
+  | 'UNRECOGNIZED_CARRIER'
+  | 'INVALID'
+  | 'NEEDS_CONFIRMATION';
+
 export const PACKAGE_CARRIERS: readonly PackageCarrier[] = [
   PackageCarrier.DHL,
   PackageCarrier.FEDEX,
+  PackageCarrier.DPD,
+  PackageCarrier.GLS,
+  PackageCarrier.INPOST,
   PackageCarrier.INNE,
 ];
 

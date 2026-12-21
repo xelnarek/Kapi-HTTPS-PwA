@@ -111,14 +111,11 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
         setBridgeOnline(res.ok);
         if (res.ok) {
           const hs = res.hostStatus;
-          if (hs?.paperOut || hs?.ribbonOut || hs?.headUp || hs?.paused) {
-            const flags = [
-              hs.paperOut ? 'brak papieru' : '',
-              hs.ribbonOut ? 'brak taśmy' : '',
-              hs.headUp ? 'głowica otwarta' : '',
-              hs.paused ? 'pauza' : '',
-            ].filter(Boolean).join(', ');
-            onToast(`Mostek Zebra online — ostrzeżenie drukarki: ${flags}.`, 'warning');
+          if (hs?.hasBlockingAlert || hs?.paperOut || hs?.ribbonOut || hs?.headUp || hs?.paused || hs?.bufferFull || hs?.overTemp) {
+            onToast(
+              `Mostek Zebra online — uwaga drukarki: ${hs.summaryMessage || 'sprawdź papier/taśmę/głowicę'}.`,
+              'warning',
+            );
           } else {
             onToast('Mostek Zebra LAN odpowiada poprawnie (online).', 'info');
           }
@@ -149,10 +146,13 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
         onToast('Zadanie dodane do kolejki (tryb PDF/.zpl — brak mostka LAN).', 'info');
         return false;
       }
-      const res = await sendZplToBridge(config.bridgeUrl, job.zplPayload);
+      const res = await sendZplToBridge(config.bridgeUrl, job.zplPayload, {
+        jobKey: `${job.id}:${job.attempts}`,
+        verifyBeforePrint: true,
+      });
       const updated: PrintQueueItem = {
         ...job,
-        status: res.ok ? 'WYSŁANE' : 'BŁĄD',
+        status: res.ok ? 'WYSŁANE' : res.uncertainDelivery ? 'WYMAGA_WERYFIKACJI' : 'BŁĄD',
         attempts: job.attempts + 1,
         lastError: res.ok ? null : (res.error ?? 'Błąd wysyłki ZPL.'),
         updatedAt: Date.now(),
@@ -165,7 +165,7 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
       setBridgeOnline(res.ok);
       await reload();
       if (res.ok) onToast(`Wysłano etykietę: ${job.title}`, 'info');
-      else onToast(res.error ?? 'Nie udało się wysłać etykiety.', 'danger');
+      else onToast(res.error ?? 'Nie udało się wysłać etykiety.', res.uncertainDelivery ? 'warning' : 'danger');
       return res.ok;
     },
     [config.bridgeUrl, handleStorageError, onToast, reload],

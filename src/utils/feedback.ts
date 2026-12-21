@@ -1,4 +1,5 @@
 import { loadDevicePrefs, saveDevicePrefs } from '../config/devicePrefs';
+import { loadAudioTuningPrefs } from './feedbackPrefs';
 
 export type FeedbackKind = 'ok' | 'warn' | 'err';
 
@@ -67,19 +68,24 @@ export function playTone(kind: FeedbackKind): void {
     if (ctx.state === 'suspended') {
       void ctx.resume();
     }
+    const tuning = loadAudioTuningPrefs();
+    const peakGain = Math.max(0.02, Math.min(0.25, 0.1 * tuning.volume));
+    const durScale = tuning.toneDurationScale;
     const now = ctx.currentTime;
 
     const beep = (freq: number, startOffset: number, duration: number) => {
+      const scaledStart = startOffset * durScale;
+      const scaledDur = duration * durScale;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = kind === 'err' ? 'sawtooth' : 'sine';
-      osc.frequency.setValueAtTime(freq, now + startOffset);
-      gain.gain.setValueAtTime(0.08, now + startOffset);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+      osc.frequency.setValueAtTime(freq, now + scaledStart);
+      gain.gain.setValueAtTime(peakGain, now + scaledStart);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + scaledStart + scaledDur);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(now + startOffset);
-      osc.stop(now + startOffset + duration);
+      osc.start(now + scaledStart);
+      osc.stop(now + scaledStart + scaledDur);
     };
 
     if (kind === 'ok') {
@@ -116,10 +122,14 @@ export function speakPolish(text: string, forceMute?: boolean): void {
   if (forceMute ?? (isTtsMuted() || mode === 'OFFLINE' || mode === 'MUTED')) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
-    window.speechSynthesis.cancel();
+    const tuning = loadAudioTuningPrefs();
+    if (tuning.interruptSpeech) {
+      window.speechSynthesis.cancel();
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'pl-PL';
     utterance.rate = 1.05;
+    utterance.volume = tuning.volume;
     const voices = window.speechSynthesis.getVoices();
     const customVoice = prefs.selectedVoiceURI ? voices.find((v) => v.voiceURI === prefs.selectedVoiceURI) : undefined;
     const plVoice = customVoice || voices.find((v) => v.lang.toLowerCase().startsWith('pl'));

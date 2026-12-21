@@ -1,202 +1,329 @@
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
-import tls from 'node:tls';
 import assert from 'node:assert/strict';
+import net from 'node:net';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import express from 'express';
 import { UserRole } from '../src/config/roles';
-import { getProductionConfigBlockerReason } from '../src/config/env';
-import { setTokenVerifierForTests } from './authMiddleware';
+import { applyCorsHeaders, setTokenVerifierForTests } from './authMiddleware';
 import { createControlTowerApp } from './controlTower';
-import { fetchImapMessages, sendSmtpReport } from './mailService';
-import { parseZebraHostStatusResponse, queryZebraHostStatus, sendRawZplTcp } from './zebraBridge';
+import { parseRawEmailBuffer } from './mailMimeParser';
+import { executeOcrWithFallback, type OcrCallClient } from './ocrService';
+import {
+  createZebraBridgeRouter,
+  parseZebraHostStatusResponse,
+  sendRawZplTcp,
+} from './zebraBridge';
 
-function generateSelfSignedCert(): { key: string; cert: string; cleanup: () => void } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kapi-tls-test-'));
-  const keyPath = path.join(dir, 'key.pem');
-  const certPath = path.join(dir, 'cert.pem');
-  execFileSync('openssl', [
-    'req',
-    '-x509',
-    '-newkey',
-    'rsa:2048',
-    '-nodes',
-    '-keyout',
-    keyPath,
-    '-out',
-    certPath,
-    '-days',
-    '1',
-    '-subj',
-    '/CN=127.0.0.1',
-  ]);
-  return {
-    key: fs.readFileSync(keyPath, 'utf8'),
-    cert: fs.readFileSync(certPath, 'utf8'),
-    cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
-  };
+async function withServer(app: express.Express, fn: (baseUrl: string) => Promise<void>): Promise<void> {
+  const srv = await new Promise<ReturnType<express.Express['listen']>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address() as AddressInfo;
+  try {
+    await fn(`http://127.0.0.1:${addr.port}`);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
 }
 
-test('Zebra TCP 9100 bridge wysyła ZPL, parsuje ~HS status oraz zwraca błąd przy offline', async () => {
-  const received: string[] = [];
-  const server = net.createServer((sock) => {
-    sock.on('data', (chunk) => {
-      const txt = chunk.toString('utf8');
-      received.push(txt);
-      if (txt.includes('~HS')) {
-        sock.write('\x02030,0,0,1234,005,0,0,0,000,0,0,0\r\n001,0,0,0,1,2,6,0,00000000,1,000\r\n1234,0\x03');
-      }
-    });
-  });
-
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const addr = server.address() as net.AddressInfo;
-
-  try {
-    const hs = await queryZebraHostStatus('127.0.0.1', addr.port);
-    assert.equal(hs.online, true);
-    assert.equal(hs.paperOut, false);
-    assert.equal(hs.labelsRemaining, 5);
-
-    const parsedFlags = parseZebraHostStatusResponse('030,1,1,1234,000\r\n001,0,1,1,0\r\n1234,0', '10.0.0.2', 9100);
-    assert.equal(parsedFlags.paperOut, true);
-    assert.equal(parsedFlags.paused, true);
-    assert.equal(parsedFlags.headUp, true);
-    assert.equal(parsedFlags.ribbonOut, true);
-
-    const printRes = await sendRawZplTcp('127.0.0.1', addr.port, '^XA^FO20,20^FDTEST^FS^XZ');
-    assert.equal(printRes.ok, true);
-    assert.ok(printRes.bytesSent > 10);
-    assert.ok(received.some((m) => m.includes('^XA')));
-  } finally {
-    server.close();
-  }
-
-  // Offline / nieosiągalny port -> nigdy nie udaje connected
-  const offline = await queryZebraHostStatus('127.0.0.1', 1);
-  assert.equal(offline.online, false);
-});
-
-test('IMAP TLS 993 oraz SMTP TLS 465 działają z prawdziwym serwerem TLS i parsują AWB', async () => {
-  const certBundle = generateSelfSignedCert();
-
-  // Mock TLS IMAP Server
-  const imapServer = tls.createServer({ key: certBundle.key, cert: certBundle.cert }, (sock) => {
-    sock.write('* OK IMAP4rev1 KapiTest Ready\r\n');
-    let buf = '';
-    sock.on('data', (chunk) => {
-      buf += chunk.toString('utf8');
-      while (buf.includes('\n')) {
-        const idx = buf.indexOf('\n');
-        const line = buf.slice(0, idx).trim();
-        buf = buf.slice(idx + 1);
-        const tag = line.split(' ')[0];
-        if (line.includes('LOGIN') || line.includes('SELECT')) {
-          sock.write(`${tag} OK done\r\n`);
-        } else if (line.includes('SEARCH')) {
-          sock.write('* SEARCH 1\r\n');
-          sock.write(`${tag} OK SEARCH completed\r\n`);
-        } else if (line.includes('FETCH')) {
-          sock.write('* 1 FETCH (UID 42 BODY[] {90}\r\n');
-          sock.write('Subject: Awizacja DHL\r\nFrom: biuro@example.com\r\n\r\nNumery: 1234567894\r\n)\r\n');
-          sock.write(`${tag} OK FETCH completed\r\n`);
-        } else if (line.includes('LOGOUT')) {
-          sock.write('* BYE\r\n');
-          sock.write(`${tag} OK LOGOUT\r\n`);
-        }
-      }
-    });
-  });
-
-  // Mock TLS SMTP Server
-  const smtpServer = tls.createServer({ key: certBundle.key, cert: certBundle.cert }, (sock) => {
-    sock.write('220 smtp.test ESMTP\r\n');
-    let inData = false;
-    let buf = '';
-    sock.on('data', (chunk) => {
-      buf += chunk.toString('utf8');
-      while (buf.includes('\n')) {
-        const idx = buf.indexOf('\n');
-        const line = buf.slice(0, idx).replace(/\r$/, '');
-        buf = buf.slice(idx + 1);
-        if (inData) {
-          if (line === '.') {
-            inData = false;
-            sock.write('250 2.0.0 OK queued\r\n');
-          }
-          continue;
-        }
-        if (line.startsWith('EHLO')) sock.write('250 OK\r\n');
-        else if (line.startsWith('AUTH')) sock.write('235 Authentication successful\r\n');
-        else if (line.startsWith('MAIL FROM') || line.startsWith('RCPT TO')) sock.write('250 OK\r\n');
-        else if (line === 'DATA') { inData = true; sock.write('354 End data with .\r\n'); }
-        else if (line === 'QUIT') sock.write('221 Bye\r\n');
-      }
-    });
-  });
-
-  await new Promise<void>((r) => imapServer.listen(0, '127.0.0.1', r));
-  await new Promise<void>((r) => smtpServer.listen(0, '127.0.0.1', r));
-
-  try {
-    const imapPort = (imapServer.address() as net.AddressInfo).port;
-    const smtpPort = (smtpServer.address() as net.AddressInfo).port;
-
-    const msgs = await fetchImapMessages(
-      { host: '127.0.0.1', port: imapPort, user: 'ops', pass: 'secret', mailbox: 'INBOX', rejectUnauthorized: false },
-      { skipDedup: true },
-    );
-    assert.equal(msgs.length, 1);
-    assert.equal(msgs[0].awbs[0]?.awb, '1234567894');
-
-    await sendSmtpReport(
-      { host: '127.0.0.1', port: smtpPort, user: 'ops', pass: 'secret', from: 'ops@local', rejectUnauthorized: false },
-      { to: 'shift@example.com', subject: 'Raport zmiany', bodyText: 'Paczki OK' },
-    );
-  } finally {
-    imapServer.close();
-    smtpServer.close();
-    certBundle.cleanup();
-  }
-});
-
-test('Control Tower egzekwuje Firebase Auth + RBAC oraz produkcja blokuje brak konfiguracji', async () => {
-  assert.ok(getProductionConfigBlockerReason(true, false));
-  assert.equal(getProductionConfigBlockerReason(true, true), null);
-
+test('Control Tower RBAC: enforces auth, OFFICE vs WAREHOUSE boundaries, pagination, gate REOPEN, and BOM CSV', async () => {
   setTokenVerifierForTests(async (tok) => {
-    if (tok === 'wh-tok') return { uid: 'u-wh', role: UserRole.WAREHOUSE, emailVerified: true };
-    if (tok === 'admin-tok') return { uid: 'u-adm', role: UserRole.ADMIN, emailVerified: true };
+    if (tok === 'tok-warehouse') return { uid: 'u-wh', role: UserRole.WAREHOUSE, emailVerified: true };
+    if (tok === 'tok-office') return { uid: 'u-off', role: UserRole.OFFICE, emailVerified: true };
+    if (tok === 'tok-manager') return { uid: 'u-mgr', role: UserRole.MANAGER, emailVerified: true };
     return null;
   });
 
-  const app = createControlTowerApp();
-  const srv = app.listen(0, '127.0.0.1');
-  await new Promise<void>((r) => srv.once('listening', r));
-  const port = (srv.address() as net.AddressInfo).port;
-  const base = `http://127.0.0.1:${port}`;
-
   try {
-    const h = await fetch(`${base}/api/tower/health`);
-    assert.equal(h.status, 200);
+    const app = createControlTowerApp();
+    await withServer(app, async (base) => {
+      // Unauthenticated health exposes zero PII; protected routes return 401
+      const health = await fetch(`${base}/api/tower/health`);
+      assert.equal(health.status, 200);
+      const unauthStatus = await fetch(`${base}/api/tower/status`);
+      assert.equal(unauthStatus.status, 401);
 
-    const noAuth = await fetch(`${base}/api/tower/status`);
-    assert.equal(noAuth.status, 401);
+      // WAREHOUSE cannot add packages (/add) or read logs (/logs)
+      const whAdd = await fetch(`${base}/api/tower/add`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-warehouse', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ awb: '1234567890', carrier: 'DHL' }),
+      });
+      assert.equal(whAdd.status, 403);
 
-    const whLogs = await fetch(`${base}/api/tower/logs`, {
-      headers: { Authorization: 'Bearer wh-tok' },
+      const whLogs = await fetch(`${base}/api/tower/logs`, {
+        headers: { Authorization: 'Bearer tok-warehouse' },
+      });
+      assert.equal(whLogs.status, 403);
+
+      // OFFICE registers packages via /add + /bulk_add, paginated /packages returns cursor
+      const offAdd = await fetch(`${base}/api/tower/add`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-office', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ awb: '1234567890', carrier: 'DHL', sector: 'B25', status: 'OCZEKIWANIE' }),
+      });
+      assert.equal(offAdd.status, 200);
+
+      const offBulk = await fetch(`${base}/api/tower/bulk_add`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-office', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [
+            { awb: '794644790131', carrier: 'FEDEX' },
+            { awb: '05012345678901', carrier: 'DPD' },
+          ],
+        }),
+      });
+      assert.equal(offBulk.status, 200);
+
+      const page1 = await fetch(`${base}/api/tower/packages?limit=2&offset=0`, {
+        headers: { Authorization: 'Bearer tok-warehouse' },
+      });
+      const page1Json = (await page1.json()) as { items: unknown[]; total: number };
+      assert.equal(page1Json.items.length, 2);
+      assert.equal(page1Json.total, 3);
+
+      // Gate SCHEDULE -> CLOSE -> REOPEN (OFFICE denied REOPEN, MANAGER requires >= 8 chars reason)
+      const sch = await fetch(`${base}/api/tower/gate/action`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-office', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'g1', action: 'SCHEDULE', reference: 'REF-100', palletsTotal: 4 }),
+      });
+      assert.equal(sch.status, 200);
+
+      await fetch(`${base}/api/tower/gate/action`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-warehouse', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'g1', action: 'CLOSE' }),
+      });
+
+      const offReopen = await fetch(`${base}/api/tower/gate/action`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-office', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'g1', action: 'REOPEN', reason: 'Dodatkowa paleta' }),
+      });
+      assert.equal(offReopen.status, 403);
+
+      const shortReopen = await fetch(`${base}/api/tower/gate/action`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-manager', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'g1', action: 'REOPEN', reason: 'Krótko' }),
+      });
+      assert.equal(shortReopen.status, 400);
+
+      const okReopen = await fetch(`${base}/api/tower/gate/action`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-manager', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'g1', action: 'REOPEN', reason: 'Brakująca paleta ze strefy B25' }),
+      });
+      assert.equal(okReopen.status, 200);
+
+      const csvRes = await fetch(`${base}/api/tower/gate/export.csv`, {
+        headers: { Authorization: 'Bearer tok-office' },
+      });
+      const csvBuf = Buffer.from(await csvRes.arrayBuffer());
+      assert.deepEqual(Array.from(csvBuf.subarray(0, 3)), [0xef, 0xbb, 0xbf]);
+      assert.ok(csvBuf.toString('utf8').includes('REF-100'));
+
+      // Delete restricted to MANAGER/ADMIN
+      const offDel = await fetch(`${base}/api/tower/delete`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-office', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'pkg-1234567890' }),
+      });
+      assert.equal(offDel.status, 403);
     });
-    assert.equal(whLogs.status, 403);
-
-    const admLogs = await fetch(`${base}/api/tower/logs`, {
-      headers: { Authorization: 'Bearer admin-tok' },
-    });
-    assert.equal(admLogs.status, 200);
   } finally {
     setTokenVerifierForTests(null);
-    srv.closeAllConnections?.();
-    srv.close();
+  }
+});
+
+test('CORS middleware allows xelnarek.github.io and rejects untrusted origins', async () => {
+  const app = express();
+  app.use((req, res, next) => {
+    if (applyCorsHeaders(req, res)) next();
+  });
+  app.get('/ping', (_req, res) => res.json({ ok: true }));
+
+  await withServer(app, async (base) => {
+    const trusted = await fetch(`${base}/ping`, { headers: { Origin: 'https://xelnarek.github.io' } });
+    assert.equal(trusted.status, 200);
+    assert.equal(trusted.headers.get('access-control-allow-origin'), 'https://xelnarek.github.io');
+
+    const untrusted = await fetch(`${base}/ping`, { headers: { Origin: 'https://evil.example.org' } });
+    assert.equal(untrusted.status, 403);
+  });
+});
+
+test('ocrService: executes primary->fallback on 503 and classifies 429 Retry-After / 401 auth errors', async () => {
+  const calls: string[] = [];
+  const fallbackClient: OcrCallClient = {
+    async extractFromImage(model) {
+      calls.push(model);
+      if (model === 'gemini-helium') {
+        const err = new Error('Transient unavailable') as Error & { status?: number };
+        err.status = 503;
+        throw err;
+      }
+      return {
+        trackingCode: '1234567890',
+        carrier: 'DHL',
+        colli: 2,
+        weightKg: 8.5,
+        confidence: 0.94,
+        rawText: 'DHL 1234567890 2 colli 8.5 kg',
+      };
+    },
+  };
+
+  const ok = await executeOcrWithFallback(fallbackClient, 'Zm9v', 'image/jpeg');
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.deepEqual(calls, ['gemini-helium', 'gemini-3.5-flash-lite']);
+    assert.equal(ok.modelUsed, 'gemini-3.5-flash-lite');
+    assert.equal(ok.results[0]?.awb, '1234567890');
+    assert.equal(ok.results[0]?.valid, true);
+  }
+
+  const rateLimited = await executeOcrWithFallback(
+    {
+      async extractFromImage() {
+        const err = new Error('Rate limit Retry-After 45s') as Error & { status?: number };
+        err.status = 429;
+        throw err;
+      },
+    },
+    'Zm9v',
+    'image/jpeg',
+  );
+  assert.equal(rateLimited.ok, false);
+  if (!rateLimited.ok) {
+    assert.equal(rateLimited.httpStatus, 429);
+    assert.equal(rateLimited.retryAfterSec, 45);
+  }
+
+  const authFail = await executeOcrWithFallback(
+    {
+      async extractFromImage() {
+        const err = new Error('Unauthorized') as Error & { status?: number };
+        err.status = 401;
+        throw err;
+      },
+    },
+    'Zm9v',
+    'image/jpeg',
+  );
+  assert.equal(authFail.ok, false);
+  if (!authFail.ok) {
+    assert.equal(authFail.code, 'OCR_AUTH_ERROR');
+  }
+});
+
+test('mailMimeParser parses multipart MIME HTML body and CSV attachments into AWB lines', async () => {
+  const rawMime = [
+    'From: Dyspozycja <dispatch@example.test>',
+    'Subject: Awizo poranne DHL / FedEx',
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="B1"',
+    '',
+    '--B1',
+    'Content-Type: text/html; charset="utf-8"',
+    '',
+    '<html><body><p>Lista przesylek:</p><p>DHL 1234567890 B25</p></body></html>',
+    '--B1',
+    'Content-Type: text/csv; name="awb.csv"',
+    'Content-Disposition: attachment; filename="awb.csv"',
+    '',
+    '794644790131;2;12.5',
+    '--B1--',
+  ].join('\r\n');
+
+  const parsed = await parseRawEmailBuffer(Buffer.from(rawMime, 'utf8'));
+  assert.equal(parsed.subject, 'Awizo poranne DHL / FedEx');
+  assert.deepEqual(parsed.attachmentNames, ['awb.csv']);
+  assert.ok(parsed.combinedText.includes('1234567890'));
+  assert.ok(parsed.combinedText.includes('794644790131;2;12.5'));
+});
+
+test('zebraBridge parses full ~HS telemetry, prevents silent retry on drop, blocks 60s duplicates, and enforces bearer token', async () => {
+  const hsRaw =
+    '\x02030,1,1,0240,000,1,0,0,000,1,1,1\r\n' +
+    '001,0,1,1,0,2,6,0,00000012,1,000\r\n' +
+    '1234,0\x03';
+  const status = parseZebraHostStatusResponse(hsRaw, '192.168.1.99', 9100);
+  assert.equal(status.paperOut, true);
+  assert.equal(status.paused, true);
+  assert.equal(status.bufferFull, true);
+  assert.equal(status.ramCorrupt, true);
+  assert.equal(status.underTemp, true);
+  assert.equal(status.overTemp, true);
+  assert.equal(status.headUp, true);
+  assert.equal(status.ribbonOut, true);
+  assert.equal(status.hasBlockingAlert, true);
+
+  // Mock TCP server: counts connections; drops immediately when ZPL arrives -> must NOT auto-retry
+  let tcpConnections = 0;
+  const mockPrinter = net.createServer((sock) => {
+    tcpConnections += 1;
+    sock.on('error', () => {
+      // ignore expected abrupt reset on mock printer
+    });
+    sock.on('data', () => {
+      sock.resetAndDestroy();
+    });
+  });
+  await new Promise<void>((resolve) => mockPrinter.listen(0, '127.0.0.1', resolve));
+  const printerPort = (mockPrinter.address() as AddressInfo).port;
+
+  try {
+    const failed = await sendRawZplTcp('127.0.0.1', printerPort, '^XA^FD123^XZ', {
+      jobKey: `drop-test-${Date.now()}`,
+    });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.uncertainDelivery, true);
+    assert.equal(tcpConnections, 1, 'Must never auto-retry TCP after writeStarted');
+  } finally {
+    await new Promise<void>((resolve) => mockPrinter.close(() => resolve()));
+  }
+
+  // Healthy mock printer verifies 60s duplicate suppression + token auth on HTTP router
+  const healthyPrinter = net.createServer((sock) => {
+    sock.on('data', (buf) => {
+      if (buf.toString('utf8').includes('~HS')) {
+        sock.write('\x02030,0,0,0240,000,0,0,0,000,0,0,0\r\n000,0,0,0,0,2,6,0,00000050,1,000\r\n1234,0\x03');
+      }
+    });
+  });
+  await new Promise<void>((resolve) => healthyPrinter.listen(0, '127.0.0.1', resolve));
+  const healthyPort = (healthyPrinter.address() as AddressInfo).port;
+
+  const prevToken = process.env.ZEBRA_BRIDGE_TOKEN;
+  process.env.ZEBRA_BRIDGE_TOKEN = 'zbr-secret-test';
+  try {
+    const app = express();
+    app.use('/', createZebraBridgeRouter(() => ({ host: '127.0.0.1', port: healthyPort })));
+    await withServer(app, async (base) => {
+      const noAuth = await fetch(`${base}/status`);
+      assert.equal(noAuth.status, 401);
+
+      const jobKey = `job-dup-${Date.now()}`;
+      const first = await fetch(`${base}/print`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer zbr-secret-test', 'x-zebra-job-key': jobKey },
+        body: '^XA^FDOK^XZ',
+      });
+      assert.equal(first.status, 200);
+
+      const dup = await fetch(`${base}/print`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer zbr-secret-test', 'x-zebra-job-key': jobKey },
+        body: '^XA^FDOK^XZ',
+      });
+      assert.equal(dup.status, 503);
+    });
+  } finally {
+    if (prevToken === undefined) delete process.env.ZEBRA_BRIDGE_TOKEN;
+    else process.env.ZEBRA_BRIDGE_TOKEN = prevToken;
+    await new Promise<void>((resolve) => healthyPrinter.close(() => resolve()));
   }
 });

@@ -20,6 +20,9 @@ export interface OcrCandidateScore {
 
 const DHL_SIGNAL_RE = /\b(DHL|JJD|EXPRESS)\b/i;
 const FEDEX_SIGNAL_RE = /\b(FEDEX|FDX)\b|TRK#/i;
+const DPD_SIGNAL_RE = /\b(DPD|DPD\.PL|DPDGROUP)\b/i;
+const GLS_SIGNAL_RE = /\b(GLS|PARCELSHOP)\b/i;
+const INPOST_SIGNAL_RE = /\b(INPOST|PACZKOMAT|APM)\b/i;
 const DEMO_TEST_RE = /(?:^|[\s_\-[\(])(DEMO|TEST|MOCK)(?:$|[\s_\-\]\)])/i;
 const DIGIT_LIKE_CHAR_RE = /[0-9OQDIl|ZSGB]/;
 
@@ -31,6 +34,9 @@ const SECTOR_STOPWORDS = new Set([
   'WYDANO',
   'DHL',
   'FEDEX',
+  'DPD',
+  'GLS',
+  'INPOST',
   'INNE',
   'BRAK',
   'NONE',
@@ -139,10 +145,8 @@ export function repairOcrAwbToken(rawToken: string): string {
 }
 
 /**
- * Scoring przewoźnika wg reguł APK v10 (wyłącznie DHL, FedEx, INNE):
+ * Scoring przewoźnika dla DHL, FedEx, DPD, GLS, InPost i INNE:
  * - GS1 00/01/0034 (18-22 cyfr) zawsze jako DHL w pierwszej kolejności
- * - DHL: sygnały DHL/JJD/EXPRESS (+2), 10 cyfr (+1)
- * - FedEx: sygnały FEDEX/FDX/TRK# (+2), 12/15 cyfr (+1)
  * - remis DHL/FedEx => DHL (0.60)
  */
 export function scoreCarrierForToken(token: string, context = ''): CarrierScoreResult {
@@ -168,8 +172,48 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
   if (FEDEX_SIGNAL_RE.test(full)) pointsFedex += 2;
   if (/^\d{12}$/.test(cleaned) || /^\d{15}$/.test(cleaned)) pointsFedex += 1;
 
-  const total = pointsDhl + pointsFedex;
-  if (total === 0) {
+  const hasDpd = DPD_SIGNAL_RE.test(full);
+  const hasGls = GLS_SIGNAL_RE.test(full);
+  const hasInpost = INPOST_SIGNAL_RE.test(full);
+
+  if (pointsDhl > 0 && pointsDhl === pointsFedex) {
+    return {
+      carrier: PackageCarrier.DHL,
+      confidence: 0.6,
+      pointsDhl,
+      pointsFedex,
+      isGs1Dhl: false,
+    };
+  }
+
+  if (pointsDhl === 0 && pointsFedex === 0) {
+    if (hasInpost || /^\d{24}$/.test(cleaned)) {
+      return {
+        carrier: PackageCarrier.INPOST,
+        confidence: hasInpost ? 0.85 : 0.65,
+        pointsDhl: 0,
+        pointsFedex: 0,
+        isGs1Dhl: false,
+      };
+    }
+    if (hasDpd || /^\d{12,14}[A-Z]$/.test(cleaned)) {
+      return {
+        carrier: PackageCarrier.DPD,
+        confidence: hasDpd ? 0.82 : 0.62,
+        pointsDhl: 0,
+        pointsFedex: 0,
+        isGs1Dhl: false,
+      };
+    }
+    if (hasGls && (/^\d{11}$/.test(cleaned) || /^[A-Z0-9]{8,14}$/.test(cleaned))) {
+      return {
+        carrier: PackageCarrier.GLS,
+        confidence: 0.78,
+        pointsDhl: 0,
+        pointsFedex: 0,
+        isGs1Dhl: false,
+      };
+    }
     if (/^\d{14}$/.test(cleaned) || /^\d{20}$/.test(cleaned) || /^\d{22}$/.test(cleaned)) {
       return {
         carrier: PackageCarrier.FEDEX,
@@ -184,16 +228,6 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
       confidence: 0.55,
       pointsDhl: 0,
       pointsFedex: 0,
-      isGs1Dhl: false,
-    };
-  }
-
-  if (pointsDhl > 0 && pointsDhl === pointsFedex) {
-    return {
-      carrier: PackageCarrier.DHL,
-      confidence: 0.6,
-      pointsDhl,
-      pointsFedex,
       isGs1Dhl: false,
     };
   }

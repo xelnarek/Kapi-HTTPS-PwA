@@ -209,7 +209,7 @@ export interface GateAuditEntry {
 }
 
 export type PrintTemplateType = 'PACZKA' | 'PALETA' | 'T1_MRN' | 'SZKODA_BLOKADA' | 'TESTOWA';
-export type PrintJobStatus = 'OCZEKUJE' | 'WYSŁANE' | 'BŁĄD';
+export type PrintJobStatus = 'OCZEKUJE' | 'WYSŁANE' | 'BŁĄD' | 'WYMAGA_WERYFIKACJI';
 export type ZebraDpi = 203 | 300 | 600;
 export type ZebraLabelPreset = '100x150' | '100x100' | '50x30';
 export type BarcodeSymbology =
