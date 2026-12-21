@@ -26,7 +26,7 @@ interface ScanTabProps {
   packages: readonly PackageRecord[];
   onScanSubmit: (
     items: ParsedAwbResult[],
-    opts: { sector: PackageSector; multiEnabled: boolean; multiTotal: number; carrierOverride: PackageCarrier | 'ALL' },
+    opts: { sector: PackageSector; multiEnabled: boolean; multiTotal: number; carrierOverride: PackageCarrier | 'ALL'; defaultStatus?: PackageStatus },
   ) => Promise<FeedbackKind>;
   onUndoLast: () => Promise<void>;
   onNotify: (kind: 'ok' | 'warn' | 'err' | 'info', text: string) => void;
@@ -41,6 +41,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
   const [cameraOpen, setCameraOpen] = useState(false);
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [bulkStatus, setBulkStatus] = useState<PackageStatus>(PackageStatus.OCZEKIWANIE);
   const [cooldownSec, setCooldownSec] = useState(() => loadDevicePrefs().scannerCooldownSec);
   const [pulseClass, setPulseClass] = useState('');
 
@@ -108,6 +109,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
       multiEnabled,
       multiTotal,
       carrierOverride: carrierFilter,
+      defaultStatus: bulkStatus,
     });
     triggerPulse(feedback);
     setPasteModalOpen(false);
@@ -368,8 +370,10 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
         open={pasteModalOpen}
         value={pasteText}
         sector={sector}
+        status={bulkStatus}
         onChangeValue={setPasteText}
         onChangeSector={setSector}
+        onChangeStatus={setBulkStatus}
         onSubmit={() => void handleBulkPaste()}
         onClose={() => setPasteModalOpen(false)}
       />

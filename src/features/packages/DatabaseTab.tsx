@@ -18,6 +18,7 @@ import { buildSafeCsv, triggerCsvDownload } from '../../utils/csvSafe';
 import { WarehouseFormatters } from '../../utils/formatters';
 import type { ZebraDraftTarget } from '../zebra/useZebraState';
 import { DatabaseModals } from './DatabaseModals';
+import { DatabaseSummaryBar } from './DatabaseSummaryBar';
 import { PackageCard } from './PackageCard';
 
 interface DatabaseTabProps {
@@ -100,6 +101,17 @@ export function DatabaseTab({
     }
   };
 
+  const handleCopyAllFiltered = async () => {
+    const source = selectedIds.size > 0 ? filtered.filter((p) => selectedIds.has(p.id)) : filtered;
+    if (source.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(source.map((p) => p.awb).join('\n'));
+      onNotify('ok', `Skopiowano ${source.length} numerów AWB.`);
+    } catch {
+      onNotify('warn', 'Nie udało się skopiować numerów do schowka.');
+    }
+  };
+
   const handleExportReport = () => {
     const source = selectedIds.size > 0 ? filtered.filter((p) => selectedIds.has(p.id)) : filtered;
     if (source.length === 0) {
@@ -164,6 +176,11 @@ export function DatabaseTab({
 
   return (
     <div className="space-y-3">
+      <DatabaseSummaryBar
+        packages={packages}
+        filteredAwbs={filtered.map((p) => p.awb)}
+        onCopyAll={() => void handleCopyAllFiltered()}
+      />
       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0F1318] border border-[#26303D]">
         <button
           type="button"

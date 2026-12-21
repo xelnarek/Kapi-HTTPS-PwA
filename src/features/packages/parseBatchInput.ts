@@ -16,6 +16,7 @@ import {
   detectSectorAndStatusInText,
   normalizeSectorAndStatusHint,
 } from '../../utils/ocrFuzzy';
+import { parseDelimitedShorthandLine } from './buffer/sectorBatchParser';
 
 function makeBufferId(index: number): string {
   return `buf-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`;
@@ -56,8 +57,8 @@ function detectSectorInText(line: string, fallback: PackageSector): PackageSecto
   return detectSectorAndStatusInText(line, fallback).sector;
 }
 
-function detectStatusInText(line: string): PackageStatus {
-  return detectSectorAndStatusInText(line).status;
+function detectStatusInText(line: string, fallback: PackageStatus = PackageStatus.OCZEKIWANIE): PackageStatus {
+  return detectSectorAndStatusInText(line, PackageSector.BRAK, fallback).status;
 }
 
 export function evaluateBufferItem(
@@ -137,6 +138,7 @@ export function parseBatchLines(
   input: string,
   existingDbAwbs: Set<string>,
   defaultSector: PackageSector = PackageSector.BRAK,
+  defaultStatus: PackageStatus = PackageStatus.OCZEKIWANIE,
 ): BufferItem[] {
   const lines = input
     .split(/\r?\n/)
@@ -148,6 +150,33 @@ export function parseBatchLines(
   let idx = 0;
 
   for (const line of lines) {
+    // 1. Skrócony format bez słów „kg”/„colli”: AWB;colli;waga | AWB,colli,waga | AWB colli waga | AWB;SEKTOR
+    const shorthand = parseDelimitedShorthandLine(line);
+    if (shorthand) {
+      const tok = classifySingleToken(shorthand.awb, line);
+      items.push(
+        evaluateBufferItem(
+          {
+            id: makeBufferId(idx++),
+            rawLine: line,
+            awb: tok.awb,
+            carrier: tok.carrier,
+            sector: shorthand.sectorHint ?? defaultSector,
+            status: shorthand.statusHint ?? defaultStatus,
+            colliTotal: shorthand.colliTotal ?? tok.colliTotal ?? 1,
+            weightKg: shorthand.weightKg ?? tok.weightKg ?? 0,
+            notes: '',
+            anomalyConfirmed: false,
+            duplicateAction: 'SKIP',
+            createdAt: Date.now(),
+          },
+          existingDbAwbs,
+          seen,
+        ),
+      );
+      continue;
+    }
+
     // Handle multi-AWB line without metadata vs rich line with metadata
     const hasRichMeta = /(?:kg|colli|szt|pcs|sektor|pat[\s_-]?on|b[\s_-]?25|b[\s_-]?10|\bw[\s_-]?c\b|zostaje|magazyn|bufor|wydane|wydano|tel\.?|kom\.?|\+48)/i.test(line);
     if (!hasRichMeta) {
@@ -163,7 +192,7 @@ export function parseBatchLines(
                 awb: fallbackToken,
                 carrier: PackageCarrier.INNE,
                 sector: defaultSector,
-                status: PackageStatus.OCZEKIWANIE,
+                status: defaultStatus,
                 colliTotal: 1,
                 weightKg: 0,
                 notes: '',
@@ -187,7 +216,7 @@ export function parseBatchLines(
               awb: tok.awb,
               carrier: tok.carrier,
               sector: defaultSector,
-              status: PackageStatus.OCZEKIWANIE,
+              status: defaultStatus,
               colliTotal: tok.colliTotal ?? 1,
               weightKg: tok.weightKg ?? 0,
               notes: '',
@@ -207,7 +236,7 @@ export function parseBatchLines(
     const colli = extractColliCount(line) ?? 1;
     const weight = extractWeightKg(line) ?? 0;
     const sector = detectSectorInText(line, defaultSector);
-    const status = detectStatusInText(line);
+    const status = detectStatusInText(line, defaultStatus);
 
     if (tokens.length === 0) {
       const phoneRejected = /(?:tel\.?|telefon|kom\.?|mob\.?|phone|\+48)/i.test(line);
@@ -270,6 +299,7 @@ export function parseStructuredRows(
   rows: string[][],
   existingDbAwbs: Set<string>,
   defaultSector: PackageSector = PackageSector.BRAK,
+  defaultStatus: PackageStatus = PackageStatus.OCZEKIWANIE,
 ): BufferItem[] {
   if (rows.length === 0) return [];
 
@@ -300,7 +330,7 @@ export function parseStructuredRows(
     const parsed = classifySingleToken(rawAwb, rawLine);
     const carrier = carrierCol >= 0 && row[carrierCol] ? detectCarrier(row[carrierCol], parsed.carrier) : parsed.carrier;
     const sector = sectorCol >= 0 && row[sectorCol] ? detectSector(row[sectorCol], defaultSector) : detectSectorInText(rawLine, defaultSector);
-    const status = statusCol >= 0 && row[statusCol] ? detectStatus(row[statusCol]) : detectStatusInText(rawLine);
+    const status = statusCol >= 0 && row[statusCol] ? detectStatus(row[statusCol]) : detectStatusInText(rawLine, defaultStatus);
 
     const parsedColli = colliCol >= 0 ? parsePositiveNumber(row[colliCol] ?? '') : null;
     const colliTotal = Math.round(parsedColli ?? parsed.colliTotal ?? 1);

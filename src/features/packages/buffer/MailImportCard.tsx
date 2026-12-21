@@ -1,0 +1,259 @@
+import { useState } from 'react';
+import { Clock, Inbox, Mail, Server, Settings2, X } from 'lucide-react';
+import { PackageStatus } from '../../../types/packages';
+
+const IMAP_META_KEY = 'kapi_imap_meta_v1';
+
+interface ImapMetaPrefs {
+  preset: 'GMAIL' | 'OUTLOOK' | 'ONET_WP';
+  host: string;
+  port: string;
+  login: string;
+  subjectFilter: string;
+}
+
+const PRESETS: Record<ImapMetaPrefs['preset'], { label: string; host: string; port: string }> = {
+  GMAIL: { label: 'Gmail (993)', host: 'imap.gmail.com', port: '993' },
+  OUTLOOK: { label: 'Outlook (993)', host: 'outlook.office365.com', port: '993' },
+  ONET_WP: { label: 'Onet / WP', host: 'poczta.onet.pl', port: '993' },
+};
+
+function loadImapMeta(): ImapMetaPrefs {
+  try {
+    const raw = localStorage.getItem(IMAP_META_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<ImapMetaPrefs>;
+      return {
+        preset: p.preset === 'OUTLOOK' || p.preset === 'ONET_WP' ? p.preset : 'GMAIL',
+        host: typeof p.host === 'string' && p.host.trim() ? p.host.trim() : 'imap.gmail.com',
+        port: typeof p.port === 'string' && /^\d{1,5}$/.test(p.port) ? p.port : '993',
+        login: typeof p.login === 'string' ? p.login.trim().slice(0, 120) : '',
+        subjectFilter: typeof p.subjectFilter === 'string' ? p.subjectFilter.trim().slice(0, 120) : '',
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { preset: 'GMAIL', host: 'imap.gmail.com', port: '993', login: '', subjectFilter: '' };
+}
+
+interface MailImportCardProps {
+  defaultStatus: PackageStatus;
+  busy: boolean;
+  onChangeStatus: (st: PackageStatus) => void;
+  onPickEml: (target: 'BUFFER' | 'DB') => void;
+  onNotify: (kind: 'ok' | 'warn' | 'err' | 'info', text: string) => void;
+}
+
+export function MailImportCard({
+  defaultStatus,
+  busy,
+  onChangeStatus,
+  onPickEml,
+  onNotify,
+}: MailImportCardProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [meta, setMeta] = useState<ImapMetaPrefs>(() => loadImapMeta());
+
+  const handleSaveMeta = () => {
+    try {
+      localStorage.setItem(IMAP_META_KEY, JSON.stringify(meta));
+    } catch {
+      // ignore
+    }
+    setModalOpen(false);
+    onNotify('info', 'Zapisano parametry skrzynki (bez hasła). Odbiór bezpośredni IMAP wymaga proxy backendu.');
+  };
+
+  const applyPreset = (preset: ImapMetaPrefs['preset']) => {
+    setMeta((prev) => ({
+      ...prev,
+      preset,
+      host: PRESETS[preset].host,
+      port: PRESETS[preset].port,
+    }));
+  };
+
+  return (
+    <>
+      <section className="rounded-xl bg-[#141920] border border-[#26303D] p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Mail className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-[#E3E8EF] truncate">
+              Import z poczty (.eml / IMAP)
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="min-h-[34px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[11px] font-semibold text-[#97A3B4] hover:text-[#E3E8EF] flex items-center gap-1 shrink-0"
+          >
+            <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Serwer</span>
+          </button>
+        </div>
+
+        <p className="text-[11px] text-[#8896AA] leading-snug">
+          {meta.login ? `${meta.login} (${meta.host}:${meta.port})` : `${meta.host}:${meta.port}`} ·{' '}
+          Bezpośredni IMAP (TCP 993) wymaga workera/Cloud Function — w przeglądarce użyj pliku <strong className="text-[#E3E8EF]">.eml</strong>.
+        </p>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChangeStatus(PackageStatus.OCZEKIWANIE)}
+            aria-pressed={defaultStatus === PackageStatus.OCZEKIWANIE}
+            className={`min-h-[38px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 ${
+              defaultStatus === PackageStatus.OCZEKIWANIE
+                ? 'bg-[#D6983A]/15 border-[#D6983A] text-[#E3E8EF]'
+                : 'bg-[#0F1318] border-[#26303D] text-[#8896AA]'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>OCZEKIWANIE</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeStatus(PackageStatus.ZOSTAJE)}
+            aria-pressed={defaultStatus === PackageStatus.ZOSTAJE}
+            className={`min-h-[38px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 ${
+              defaultStatus === PackageStatus.ZOSTAJE
+                ? 'bg-[#6B9EC8]/20 border-[#6B9EC8] text-[#E3E8EF]'
+                : 'bg-[#0F1318] border-[#26303D] text-[#8896AA]'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>ZOSTAJE</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onPickEml('DB')}
+            className="min-h-[42px] px-2 rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-45 text-[#0B0E12] text-[12px] font-bold truncate"
+          >
+            {busy ? 'Czytam .eml…' : `.EML → BAZA (${defaultStatus === PackageStatus.ZOSTAJE ? 'ZOST.' : 'OCZ.'})`}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onPickEml('BUFFER')}
+            className="min-h-[42px] px-2 rounded-xl bg-[#1B222C] hover:bg-[#232C38] border border-[#313E50] disabled:opacity-45 text-[#E3E8EF] text-[12px] font-semibold truncate"
+          >
+            .EML → DO BUFORA
+          </button>
+        </div>
+      </section>
+
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#0B0E12]/80 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="imap-meta-title"
+          data-hid-block="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#1B222C] border border-[#313E50] p-4 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Server className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+                <h2 id="imap-meta-title" className="text-[15px] font-bold text-[#E3E8EF]">
+                  Konfiguracja poczty IMAP (szablon)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#8896AA] hover:text-[#E3E8EF]"
+                aria-label="Zamknij"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {(Object.keys(PRESETS) as Array<ImapMetaPrefs['preset']>).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => applyPreset(key)}
+                  className={`min-h-[36px] px-1.5 rounded-lg border text-[11px] font-semibold ${
+                    meta.preset === key
+                      ? 'bg-[#6B9EC8]/20 border-[#6B9EC8] text-[#E3E8EF]'
+                      : 'bg-[#0F1318] border-[#26303D] text-[#8896AA]'
+                  }`}
+                >
+                  {PRESETS[key].label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <label className="col-span-2 space-y-1">
+                <span className="block text-[11px] text-[#8896AA]">Serwer IMAP</span>
+                <input
+                  value={meta.host}
+                  onChange={(e) => setMeta((p) => ({ ...p, host: e.target.value }))}
+                  className="w-full min-h-[40px] rounded-lg bg-[#0F1318] border border-[#313E50] px-2.5 text-[12px] text-[#E3E8EF]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-[11px] text-[#8896AA]">Port</span>
+                <input
+                  value={meta.port}
+                  onChange={(e) => setMeta((p) => ({ ...p, port: e.target.value.replace(/[^\d]/g, '').slice(0, 5) }))}
+                  className="w-full min-h-[40px] rounded-lg bg-[#0F1318] border border-[#313E50] px-2.5 font-mono text-[12px] text-[#E3E8EF]"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="block text-[11px] text-[#8896AA]">Login / e-mail (opcjonalnie, tylko opisowo)</span>
+              <input
+                type="email"
+                value={meta.login}
+                placeholder="np. login skrzynki IMAP"
+                onChange={(e) => setMeta((p) => ({ ...p, login: e.target.value }))}
+                className="w-full min-h-[40px] rounded-lg bg-[#0F1318] border border-[#313E50] px-2.5 text-[12px] text-[#E3E8EF] placeholder:text-[#6E7D92]"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="block text-[11px] text-[#8896AA]">Filtr tematu / treści</span>
+              <input
+                value={meta.subjectFilter}
+                placeholder="np. DTA numery paczek"
+                onChange={(e) => setMeta((p) => ({ ...p, subjectFilter: e.target.value }))}
+                className="w-full min-h-[40px] rounded-lg bg-[#0F1318] border border-[#313E50] px-2.5 text-[12px] text-[#E3E8EF] placeholder:text-[#6E7D92]"
+              />
+            </label>
+
+            <div className="rounded-lg bg-[#0F1318] border border-[#D6983A]/40 p-2.5 text-[11px] text-[#97A3B4] leading-snug">
+              <strong className="text-[#D6983A]">Bezpieczeństwo PWA:</strong> aplikacja przeglądarkowa nie zapisuje hasła poczty w pamięci urządzenia i nie otwiera surowego portu TCP 993. Automatyczne pobieranie realizuj przez backend/Cloud Function z sekretem serwerowym (<code className="font-mono text-[#E3E8EF]">docs/functions-templates/imapBookingIngest.md</code>).
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="min-h-[42px] rounded-xl bg-[#232C38] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF]"
+              >
+                Anuluj
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveMeta}
+                className="min-h-[42px] rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] text-[#0B0E12] text-[12px] font-bold"
+              >
+                Zapisz profil
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -40,6 +40,24 @@ export function stopVideoElementTracks(videoEl: HTMLVideoElement): void {
   }
 }
 
+/**
+ * Offline dekodowanie kodu kreskowego/QR ze zdjęcia z galerii przez @zxing/browser.
+ */
+export async function decodeBarcodeFromImageFile(file: File): Promise<ParsedAwbResult | null> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const reader = new BrowserMultiFormatReader();
+    const res = await reader.decodeFromImageUrl(objectUrl);
+    const text = res?.getText?.()?.trim();
+    if (!text) return null;
+    return selectBestAwbCandidate([text], { isBarcode: true });
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export async function startBarcodeScanner(
   options: ScannerStartOptions,
 ): Promise<ActiveScannerHandle> {

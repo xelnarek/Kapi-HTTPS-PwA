@@ -252,9 +252,10 @@ export function normalizeSectorAndStatusHint(raw: string): {
 export function detectSectorAndStatusInText(
   line: string,
   fallbackSector: PackageSector = PackageSector.BRAK,
+  fallbackStatus: PackageStatus = PackageStatus.OCZEKIWANIE,
 ): { sector: PackageSector; status: PackageStatus } {
   const up = line.toUpperCase();
-  let status = PackageStatus.OCZEKIWANIE;
+  let status = fallbackStatus;
   if (/\b(WYDANE|WYDANO|ISSUED)\b/.test(up)) {
     status = PackageStatus.WYDANE;
   } else if (/\b(ZOSTAJE|MAGAZYN|BUFOR|HOLD|STAY)\b/.test(up)) {

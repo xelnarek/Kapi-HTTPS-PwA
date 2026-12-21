@@ -7,18 +7,24 @@ interface SectorProgressGridProps {
   onSelectSector: (sector: PackageSector) => void;
 }
 
-export function computeSectorProgress(packages: readonly PackageRecord[]): SectorProgress[] {
+export function computeSectorProgress(
+  packages: readonly PackageRecord[],
+): Array<SectorProgress & { colliIssued: number; colliTotal: number }> {
   const operational = packages.filter((p) => !p.isDemoOrTest);
   return ACTIVE_SECTORS.map((sector) => {
     const items = operational.filter((p) => p.sector === sector);
-    const issued = items.filter((p) => p.status === PackageStatus.WYDANE).length;
+    const issuedItems = items.filter((p) => p.status === PackageStatus.WYDANE);
     const waiting = items.filter((p) => p.status === PackageStatus.OCZEKIWANIE).length;
+    const colliTotal = items.reduce((s, p) => s + (p.colliTotal || 1), 0);
+    const colliIssued = issuedItems.reduce((s, p) => s + (p.colliTotal || 1), 0);
     return {
       sector,
-      done: issued,
+      done: issuedItems.length,
       total: items.length,
-      issued,
+      issued: issuedItems.length,
       waiting,
+      colliIssued,
+      colliTotal,
     };
   });
 }
@@ -100,9 +106,14 @@ export function SectorProgressGrid({
                 <div className="text-[13px] font-bold text-[#E3E8EF] truncate">
                   {SECTOR_LABELS[item.sector]}
                 </div>
-                <div className="text-[12px] text-[#8896AA] tabular-nums truncate">
-                  {isZero ? 'Brak pozycji' : `Ocz.: ${item.waiting}`}
+                <div className="text-[11px] text-[#8896AA] tabular-nums truncate">
+                  {isZero ? 'colli 0/0' : `colli ${item.colliIssued}/${item.colliTotal}`}
                 </div>
+                {!isZero && (
+                  <div className="text-[10px] text-[#6E7D92] tabular-nums truncate">
+                    Ocz.: {item.waiting}
+                  </div>
+                )}
               </div>
             </button>
           );

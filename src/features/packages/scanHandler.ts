@@ -15,6 +15,7 @@ export interface ProcessScanOptions {
   multiEnabled: boolean;
   multiTotal: number;
   carrierOverride: PackageCarrier | 'ALL';
+  defaultStatus?: PackageStatus;
   packages: readonly PackageRecord[];
   repo: WmsRepository;
   uid: string;
@@ -70,7 +71,7 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Feedba
       awb: item.awb,
       carrier,
       sector: opts.sector,
-      status: PackageStatus.OCZEKIWANIE,
+      status: opts.defaultStatus ?? PackageStatus.OCZEKIWANIE,
       colliTotal,
       colliScanned: 1,
       weightKg: item.weightKg ?? 0,

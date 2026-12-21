@@ -39,6 +39,7 @@ export function usePackageHandlers({
         multiEnabled: boolean;
         multiTotal: number;
         carrierOverride: PackageCarrier | 'ALL';
+        defaultStatus?: PackageStatus;
       },
     ): Promise<FeedbackKind> => {
       if (!uid) return 'err';
@@ -48,6 +49,7 @@ export function usePackageHandlers({
         multiEnabled: opts.multiEnabled,
         multiTotal: opts.multiTotal,
         carrierOverride: opts.carrierOverride,
+        defaultStatus: opts.defaultStatus,
         packages,
         repo,
         uid,

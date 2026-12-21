@@ -33,6 +33,7 @@ interface PaczkiTabRouterProps {
       multiEnabled: boolean;
       multiTotal: number;
       carrierOverride: PackageCarrier | 'ALL';
+      defaultStatus?: PackageStatus;
     },
   ) => Promise<FeedbackKind>;
   onUndoLast: () => Promise<void>;
