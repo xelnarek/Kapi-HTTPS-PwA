@@ -33,6 +33,23 @@ export function generateNextT1GroupId(records: readonly AtypicalRecord[]): strin
   return `${base}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
 }
 
+/**
+ * Generator ID grupy T1 zgodny z APK v10: KK-NST-<YYYYMMDD>-<8 zn. UUID>.
+ */
+export function generateT1UuidGroupId(nowMs = Date.now()): string {
+  const d = new Date(nowMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  let hex = '';
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    hex = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+  } else {
+    hex = Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0').toUpperCase();
+  }
+  return `KK-NST-${y}${m}${day}-${hex}`;
+}
+
 export function buildT1Groups(records: readonly AtypicalRecord[]): {
   groups: T1GroupBucket[];
   ungrouped: AtypicalRecord[];

@@ -3,12 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { GATE_ALLEYS, isValidGateAlley } from '../config/gateAlleys';
-import { GATE_RAMPS, isValidGateRamp, normalizeRampName } from '../config/gateRamps';
+import { GATE_RAMPS, GATE_RAMP_SLOTS, isValidGateRamp, normalizeRampName } from '../config/gateRamps';
 import { UserRole } from '../config/roles';
 import { verifyDispatchScan } from '../features/global/dispatches/verifyDispatchScan';
 import { canReopenDispatch } from '../features/global/dispatchGuards';
+import { buildGateDriverAuditSummary } from '../features/global/gate/gateDriverGuards';
 import { buildGateCfsCompleteCsv } from '../services/gateCsvExporter';
 import { findDuplicateBookingDeliveries, normalizeBookingRef } from '../services/gateDossierActions';
+import { findDuplicateActivePlate } from '../services/gateDriverRepoHelper';
 import { hasExportReport, isExportMissingReport } from '../services/gateSelectors';
 import {
   checkRampSlotCollision,
@@ -93,6 +95,7 @@ test('GATE_ALLEYS zawiera dokładnie 12 stref i GATE_RAMPS R-01..R-06 z normaliz
   assert.equal(isValidGateAlley('NIEISTNIEJE'), false);
 
   assert.deepEqual([...GATE_RAMPS], ['R-01', 'R-02', 'R-03', 'R-04', 'R-05', 'R-06']);
+  assert.deepEqual([...GATE_RAMP_SLOTS], ['06-08', '08-10', '10-12', '12-14', '14-16', '16-18', '18-20']);
   assert.equal(normalizeRampName('rampa 2'), 'R-02');
   assert.equal(normalizeRampName('Brama 6'), 'R-06');
   assert.equal(normalizeRampName('r03'), 'R-03');
@@ -207,8 +210,26 @@ test('computeStagingAge rozróżnia zmianę tygodnia w strefie Europe/Warsaw i p
   const thuNoon = Date.UTC(2026, 4, 14, 10, 0, 0);
   assert.equal(computeStagingAge({ createdAt: monMorning, now: thuNoon }).status, 'WARNING');
 
+  // Ten sam tydzień: Poniedziałek 08:00 -> Sobota 12:00 (5 dni => OVERDUE wg APK v10)
+  const satNoon = Date.UTC(2026, 4, 16, 10, 0, 0);
+  assert.equal(computeStagingAge({ createdAt: monMorning, now: satNoon }).status, 'OVERDUE');
+
   // Rekord demo/test zawsze NORMAL
   assert.equal(computeStagingAge({ createdAt: sunWarsaw, now: monWarsaw, isDemoOrTest: true }).status, 'NORMAL');
+
+  // Format gate_audit Rampa: ... • <op> bez PII oraz blokada duplikatu aktywnej tablicy >= 4 zn.
+  const auditMsg = buildGateDriverAuditSummary('wjazd', 'drv-9', 'NA_RAMPIE', 'op-jan');
+  assert.ok(auditMsg.startsWith('Rampa:'));
+  assert.ok(auditMsg.endsWith(' • op-jan'));
+  const dup = findDuplicateActivePlate('gd4481k', [
+    {
+      id: 'd1', tractorPlate: 'GD 4481K', trailerPlate: '', carrier: 'X', driverName: '', bookingRef: '',
+      dock: 'R-01', status: 'NA_RAMPIE', notes: '', linkedDeliveryId: null, linkedDispatchId: null,
+      createdAt: 1, checkedOutAt: null, retentionExpiresAt: null, anonymizedAt: null,
+      isDemoOrTest: false, updatedAt: 1, serverUpdatedAt: 1, updatedByUid: 'u', schemaVersion: 1,
+    },
+  ]);
+  assert.equal(dup?.id, 'd1');
 });
 
 test('checkRampSlotCollision wykrywa kolizję na tej samej rampie i dopuszcza sąsiednie sloty 2h', () => {

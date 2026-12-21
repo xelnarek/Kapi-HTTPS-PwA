@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Clock, Inbox, Mail, RefreshCw, Server, Settings2, X } from 'lucide-react';
+import { Clock, FlaskConical, Inbox, Mail, RefreshCw, Server, Settings2, X } from 'lucide-react';
 import { fetchServerImapEmails, fetchServerMailStatus, type ServerMailStatus } from '../../../services/ocrApiClient';
 import { PackageStatus } from '../../../types/packages';
-import type { ParsedAwbResult } from '../../../utils/awbValidator';
+import { parseAwbInput, type ParsedAwbResult } from '../../../utils/awbValidator';
+
+const MOCK_MAIL_SAMPLE = [
+  'Temat: DTA awizacja przesyłek (MOCK)',
+  'DHL Express: 1234567890;2;14.5kg;PATON',
+  'DHL GS1: 00340434123456789012',
+  'FedEx: 794644790132;1;4.2kg;B25',
+].join('\n');
 
 const IMAP_META_KEY = 'kapi_imap_meta_v1';
 
@@ -85,6 +92,20 @@ export function MailImportCard({
     }
   };
 
+  const handleMockMailImport = () => {
+    const parsed = parseAwbInput(MOCK_MAIL_SAMPLE).filter((r) => r.valid);
+    if (parsed.length === 0) {
+      onNotify('warn', 'Brak poprawnych numerów AWB w wiadomości przykładowej.');
+      return;
+    }
+    if (onServerMailAwbs) {
+      onServerMailAwbs(parsed, 'BUFFER');
+      onNotify('info', `Załadowano ${parsed.length} testowe AWB z maila (tryb MOCK — bez połączenia IMAP).`);
+    } else {
+      onNotify('warn', 'Brak podpiętego odbiornika dla wiadomości MOCK.');
+    }
+  };
+
   const handleSaveMeta = () => {
     try {
       localStorage.setItem(IMAP_META_KEY, JSON.stringify(meta));
@@ -107,14 +128,24 @@ export function MailImportCard({
   return (
     <>
       <section className="rounded-xl bg-[#141920] border border-[#26303D] p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Mail className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-[#E3E8EF] truncate">
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-[#E3E8EF]">
               Import z poczty (.eml / IMAP)
             </h3>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={busy || fetchingImap}
+              onClick={handleMockMailImport}
+              title="Załaduj przykładowego maila z DHL i FedEx (tryb MOCK)"
+              className="min-h-[34px] px-2 rounded-lg bg-[#1B222C] border border-[#D6983A]/50 text-[11px] font-semibold text-[#D6983A] hover:border-[#D6983A] flex items-center gap-1 disabled:opacity-45"
+            >
+              <FlaskConical className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>MOCK</span>
+            </button>
             <button
               type="button"
               disabled={busy || fetchingImap}

@@ -19,7 +19,8 @@ import type { FeedbackKind } from '../../utils/feedback';
 import { WarehouseFormatters } from '../../utils/formatters';
 import { BulkPasteModal } from './BulkPasteModal';
 import { CameraModal } from './CameraModal';
-import { ScanFloatingSectors } from './ScanFloatingSectors';
+import { LabelPreviewModal } from './LabelPreviewModal';
+import { ScanTargetBar } from './ScanTargetBar';
 import { SectorProgressGrid } from './SectorProgressGrid';
 
 interface ScanTabProps {
@@ -41,7 +42,9 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
   const [cameraOpen, setCameraOpen] = useState(false);
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [targetStatus, setTargetStatus] = useState<PackageStatus>(PackageStatus.OCZEKIWANIE);
   const [bulkStatus, setBulkStatus] = useState<PackageStatus>(PackageStatus.OCZEKIWANIE);
+  const [printPreviewRecord, setPrintPreviewRecord] = useState<PackageRecord | null>(null);
   const [cooldownSec, setCooldownSec] = useState(() => loadDevicePrefs().scannerCooldownSec);
   const [pulseClass, setPulseClass] = useState('');
 
@@ -90,6 +93,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
       multiEnabled,
       multiTotal,
       carrierOverride: carrierFilter,
+      defaultStatus: targetStatus,
     });
     triggerPulse(feedback);
     if (feedback !== 'err') {
@@ -122,6 +126,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
       multiEnabled,
       multiTotal,
       carrierOverride: carrierFilter,
+      defaultStatus: targetStatus,
     });
     triggerPulse(feedback);
   };
@@ -139,15 +144,16 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
         multiEnabled,
         multiTotal,
         carrierOverride: carrierFilter,
+        defaultStatus: targetStatus,
       }).then((fb) => triggerPulse(fb));
     },
-    [sector, multiEnabled, multiTotal, carrierFilter, onScanSubmit, onNotify],
+    [sector, multiEnabled, multiTotal, carrierFilter, targetStatus, onScanSubmit, onNotify],
   );
 
   useHidConsumer(!cameraOpen && !pasteModalOpen, 20, handleHidScan);
 
   return (
-    <div className="space-y-3.5 pb-14">
+    <div className="space-y-3.5 pb-6">
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-xl bg-[#141920] border border-[#26303D] p-2.5 sm:p-3">
           <div className="text-[10px] min-[390px]:text-[11px] font-semibold tracking-normal min-[390px]:tracking-wide text-[#8896AA] truncate">OCZEKIWANIE</div>
@@ -163,7 +169,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
         </div>
       </div>
 
-      {/* Filtry przewoźników (DHL, FedEx, DPD, GLS, InPost, Inne — bez sektorów!) */}
+      {/* Filtry przewoźników APK v10 (WSZYSTKIE / DHL / FEDEX / INNE + AUTO) */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Filtr przewoźników">
         <button
           type="button"
@@ -175,7 +181,7 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
               : 'bg-[#141920] border-[#26303D] text-[#8896AA] hover:text-[#E3E8EF]'
           }`}
         >
-          WSZYSTKIE
+          WSZYSTKIE (AUTO)
         </button>
         {PACKAGE_CARRIERS.map((c) => {
           const active = carrierFilter === c;
@@ -196,6 +202,18 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
           );
         })}
       </div>
+
+      <ScanTargetBar
+        targetStatus={targetStatus}
+        selectedSector={sector}
+        canPrint={recentOps.length > 0}
+        onSelectStatus={setTargetStatus}
+        onSelectSector={(s) => {
+          setSector(s);
+          onNotify('info', `Aktywny sektor: ${SECTOR_LABELS[s]}`);
+        }}
+        onPrintLabel={() => setPrintPreviewRecord(recentOps[0] ?? null)}
+      />
 
       {/* Pole skanowania */}
       <section className={`rounded-2xl bg-[#141920] border border-[#26303D] p-3.5 space-y-3 ${pulseClass}`}>
@@ -357,13 +375,9 @@ export function ScanTab({ packages, onScanSubmit, onUndoLast, onNotify }: ScanTa
         onScanCode={(res) => void handleCameraDetect(res)}
       />
 
-      <ScanFloatingSectors
-        packages={packages}
-        selectedSector={sector}
-        onSelectSector={(s) => {
-          setSector(s);
-          onNotify('info', `Aktywny sektor dla kolejnych skanów: ${SECTOR_LABELS[s]}`);
-        }}
+      <LabelPreviewModal
+        record={printPreviewRecord}
+        onClose={() => setPrintPreviewRecord(null)}
       />
 
       <BulkPasteModal

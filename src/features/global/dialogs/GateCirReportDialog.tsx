@@ -32,8 +32,8 @@ export const GateCirReportDialog: React.FC<GateCirReportDialogProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (status === 'DISCREPANCY' && !notes.trim()) {
-      setError('Dla statusu NIEZGODNOŚĆ wymagany jest opis uszkodzeń / rozbieżności.');
+    if (status === 'DISCREPANCY' && notes.trim().length < 3) {
+      setError('Dla statusu NIEZGODNOŚĆ wpisz opis uszkodzeń / rozbieżności (min. 3 znaki).');
       return;
     }
     setError(null);

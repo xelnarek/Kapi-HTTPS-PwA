@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { AlertTriangle, Clock, Truck } from 'lucide-react';
-import { GATE_RAMPS, normalizeRampName } from '../../../config/gateRamps';
+import { GATE_RAMPS, GATE_RAMP_SLOTS, normalizeRampName } from '../../../config/gateRamps';
 import { checkRampSlotCollision, computeSlaStatus, type SlotInterval } from '../../../services/gateSlaRules';
 import type { GateDelivery, GateDispatch, GateDriver } from '../../../types/gate';
 import { WarehouseFormatters } from '../../../utils/formatters';
@@ -37,9 +37,21 @@ export function InventoryRampScheduleView({
 
   return (
     <div className="space-y-2.5">
-      <div className="rounded-xl bg-[#141920] border border-[#26303D] p-3 text-[12px] text-[#97A3B4] flex items-center gap-2">
-        <Clock className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-        <span>Harmonogram ramp R-01..R-06 · Sloty 2h i bufor SLA 5 min</span>
+      <div className="rounded-xl bg-[#141920] border border-[#26303D] p-3 text-[12px] text-[#97A3B4] space-y-2">
+        <div className="flex items-center gap-2">
+          <Clock className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+          <span>Harmonogram ramp R-01..R-06 · Sloty 2h i bufor SLA 5 min</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {GATE_RAMP_SLOTS.map((slot) => (
+            <span
+              key={slot}
+              className="px-2 py-0.5 rounded-md bg-[#0F1318] border border-[#26303D] font-mono text-[10px] font-semibold text-[#97A3B4] tabular-nums"
+            >
+              {slot}
+            </span>
+          ))}
+        </div>
       </div>
 
       {GATE_RAMPS.map((rampCode) => {

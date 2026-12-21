@@ -87,13 +87,14 @@ export function validateBarcodePayload(
   }
 
   if (symbology === 'itf14') {
-    if (!/^\d{13,14}$/.test(cleanText)) {
-      return { ok: false, sanitized: '', error: 'ITF-14 wymaga dokładnie 13 lub 14 cyfr (0–9).' };
+    if (!/^\d{2,14}$/.test(cleanText)) {
+      return { ok: false, sanitized: '', error: 'ITF-14 wymaga wyłącznie cyfr (2–14 cyfr).' };
     }
     if (cleanText.length === 14 && !isValidMod10CheckDigit(cleanText)) {
       return { ok: false, sanitized: '', error: 'Nieprawidłowa cyfra kontrolna ITF-14 (14. cyfra).' };
     }
-    return { ok: true, sanitized: cleanText };
+    const padded = cleanText.length % 2 === 1 ? `0${cleanText}` : cleanText;
+    return { ok: true, sanitized: padded };
   }
 
   // 2D symbologies: qrcode, datamatrix, pdf417

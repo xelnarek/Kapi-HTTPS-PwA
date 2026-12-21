@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import type { ToastMessage } from '../../../components/ToastBanner';
 import { DRAFT_KEYS } from '../../../config/constants';
@@ -10,8 +9,10 @@ import type { BufferItem, BufferItemKind } from '../../../types/t1AndBuffer';
 import type { ParsedAwbResult } from '../../../utils/awbValidator';
 import { WarehouseFormatters } from '../../../utils/formatters';
 import { parseBatchLines, parseStructuredRows, reconcileBufferItems } from '../parseBatchInput';
+import { BufferBulkActionsBar } from './BufferBulkActionsBar';
 import { BufferImportHeader } from './BufferImportHeader';
 import { BufferItemCard } from './BufferItemCard';
+import { BufferManualAddCard } from './BufferManualAddCard';
 import { decodeCsvFile } from './csvDecoder';
 import { parseEmlFile } from './emlParser';
 import { MailImportCard } from './MailImportCard';
@@ -200,7 +201,8 @@ export function BufferTab({ packages, uid, operatorName, onCommit, onNotify }: B
         return;
       }
       const parsed = parseBatchLines(res.text, existingDbAwbs, defaultSector, defaultStatus);
-      const label = res.subject ? `EML (${res.subject.slice(0, 22)})` : 'EML';
+      const attInfo = res.attachmentsCount > 0 ? ` +${res.attachmentsCount} zał.` : '';
+      const label = res.subject ? `EML (${res.subject.slice(0, 20)}${attInfo})` : `EML${attInfo}`;
       await saveDirectOrBuffer(parsed, label, emlTargetRef.current);
     } finally {
       setBusySource(null);
@@ -312,6 +314,12 @@ export function BufferTab({ packages, uid, operatorName, onCommit, onNotify }: B
         onPickXlsx={() => xlsxInputRef.current?.click()}
       />
 
+      <BufferManualAddCard
+        defaultSector={defaultSector}
+        defaultStatus={defaultStatus}
+        onAddManual={(line, sec, st) => void appendItems(parseBatchLines(line, existingDbAwbs, sec, st), 'Dodaj ręcznie')}
+      />
+
       <MailImportCard
         defaultStatus={defaultStatus}
         busy={busySource === 'EML'}
@@ -363,19 +371,14 @@ export function BufferTab({ packages, uid, operatorName, onCommit, onNotify }: B
         </div>
       )}
 
-      {items.length > 0 && (
-        <div className="fixed left-0 right-0 z-30 bg-[#0F1318]/95 backdrop-blur border-t border-[#26303D] px-3 py-2.5" style={{ bottom: 'calc(62px + env(safe-area-inset-bottom, 0px))' }}>
-          <div className="max-w-3xl mx-auto flex items-center gap-2">
-            <button type="button" onClick={() => setClearDialogOpen(true)} className="min-h-[44px] px-3 rounded-xl bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#97A3B4] hover:text-[#E06C6C] flex items-center gap-1.5 shrink-0">
-              <Trash2 className="w-4 h-4" aria-hidden="true" />
-              Wyczyść bufor
-            </button>
-            <button type="button" disabled={committableIds.size === 0 || committing} onClick={() => void handleCommit()} className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-45 text-[#0B0E12] text-[13px] font-bold tabular-nums">
-              {committing ? 'Zapisywanie…' : `Zatwierdź do bazy (${committableIds.size})`}
-            </button>
-          </div>
-        </div>
-      )}
+      <BufferBulkActionsBar
+        totalCount={items.length}
+        committableCount={committableIds.size}
+        committing={committing}
+        onSetAllStatus={(st) => void persistItems(items.map((i) => ({ ...i, status: st })))}
+        onConfirmOk={() => void handleCommit()}
+        onClearAll={() => setClearDialogOpen(true)}
+      />
 
       <ConfirmDialog
         open={clearDialogOpen}

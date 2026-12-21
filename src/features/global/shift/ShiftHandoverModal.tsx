@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Copy, FileSpreadsheet, Printer, X } from 'lucide-react';
+import { Copy, FileSpreadsheet, Mail, Printer, Share2, X } from 'lucide-react';
 import type {
   GateDelivery,
   GateDispatch,
@@ -12,6 +12,7 @@ import {
   computeShiftHandoverSummary,
   formatShiftHandoverText,
 } from '../../../utils/shiftHandoverReport';
+import { openReportMailto, shareReportText } from '../../../utils/shareReport';
 
 interface ShiftHandoverModalProps {
   open: boolean;
@@ -79,6 +80,24 @@ export function ShiftHandoverModal({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleMailto = () => {
+    const text = formatShiftHandoverText(summary);
+    openReportMailto(`KapiKluska WMS — Raport zmiany (${dateStr})`, text);
+    onToast('Otwarto klienta poczty z gotowym raportem zmiany.', 'info');
+  };
+
+  const handleShare = async () => {
+    const text = formatShiftHandoverText(summary);
+    const result = await shareReportText(`Raport zmiany ${dateStr}`, text);
+    if (result === 'shared') {
+      onToast('Udostępniono raport zmiany.', 'info');
+    } else if (result === 'copied') {
+      onToast('Skopiowano raport zmiany do schowka (brak Web Share).', 'info');
+    } else {
+      onToast('Nie udało się udostępnić raportu zmiany.', 'warning');
+    }
   };
 
   return (
@@ -178,7 +197,7 @@ export function ShiftHandoverModal({
             className="min-h-[44px] px-3 rounded-xl bg-[#1B222C] border border-[#313E50] hover:border-[#6B9EC8] text-[#E3E8EF] font-semibold text-[12px] flex items-center justify-center gap-2"
           >
             <Copy className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
-            <span>Kopiuj skrót zmiany</span>
+            <span>Kopiuj skrót</span>
           </button>
           <button
             type="button"
@@ -187,6 +206,22 @@ export function ShiftHandoverModal({
           >
             <Printer className="w-4 h-4" aria-hidden="true" />
             <span>Drukuj / PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleMailto}
+            className="min-h-[40px] px-3 rounded-xl bg-[#1B222C] border border-[#313E50] hover:border-[#6B9EC8] text-[#E3E8EF] font-semibold text-[12px] flex items-center justify-center gap-2"
+          >
+            <Mail className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+            <span>Wyślij e-mail</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleShare()}
+            className="min-h-[40px] px-3 rounded-xl bg-[#1B222C] border border-[#313E50] hover:border-[#6B9EC8] text-[#E3E8EF] font-semibold text-[12px] flex items-center justify-center gap-2"
+          >
+            <Share2 className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+            <span>Udostępnij</span>
           </button>
         </div>
       </div>

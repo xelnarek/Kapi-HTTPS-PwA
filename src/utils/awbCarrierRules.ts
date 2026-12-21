@@ -50,8 +50,8 @@ export function checkFedex15(digits: string): boolean {
 }
 
 /**
- * Klasyfikuje wyłącznie numeryczne kody AWB: GS1/SSCC (DHL), DHL 10-cyfr, InPost 24-cyfry,
- * GLS 11-cyfr, FedEx 12/15/20/22 oraz 14-cyfrowe DPD/FedEx.
+ * Klasyfikuje wyłącznie numeryczne kody AWB wg reguł APK v10:
+ * GS1/SSCC (DHL), DHL 10-cyfr Mod 7, FedEx 12/15/20/22 oraz 14-cyfrowe z ostrzeżeniem.
  */
 export function classifyNumericAwb(
   cleaned: string,
@@ -102,36 +102,9 @@ export function classifyNumericAwb(
     };
   }
 
-  // 3. InPost: 24 cyfry (preferowane prefiksy 6/52/59 lub kontekst INPOST/PACZKOMAT)
-  if (/^\d{24}$/.test(cleaned) && !cleaned.startsWith('00') && !cleaned.startsWith('01')) {
-    const hasInpostCtx = /\b(INPOST|PACZKOMAT)\b/i.test(fullContext) || /^(?:6|52|59)/.test(cleaned);
-    return {
-      raw: rawToken,
-      awb: cleaned,
-      carrier: PackageCarrier.INPOST,
-      valid: true,
-      colliTotal,
-      weightKg,
-      warning: hasInpostCtx ? undefined : 'Numer 24-cyfrowy bez kontekstu InPost — potwierdź przewoźnika.',
-    };
-  }
-
-  // 4. GLS: 11 cyfr (bez kontekstu GLS emituje ostrzeżenie weryfikacyjne)
-  if (cleaned.length === 11) {
-    const hasGlsCtx = /\bGLS\b/i.test(fullContext);
-    return {
-      raw: rawToken,
-      awb: cleaned,
-      carrier: PackageCarrier.GLS,
-      valid: true,
-      colliTotal,
-      weightKg,
-      warning: hasGlsCtx ? undefined : 'Numer 11-cyfrowy (GLS) — potwierdź przewoźnika na etykiecie.',
-    };
-  }
-
-  // 5. FedEx 12, 15, 20, 22 cyfry (wyklucz 0034/00/01 GS1 DHL!)
   const isGs1Prefix = cleaned.startsWith('0034') || cleaned.startsWith('00') || cleaned.startsWith('01');
+
+  // 3. FedEx 12, 15, 20, 22 cyfry (wyklucz 0034/00/01 GS1 DHL!)
   if (
     (cleaned.length === 12 || cleaned.length === 15 || cleaned.length === 20 || cleaned.length === 22) &&
     !isGs1Prefix
@@ -153,21 +126,8 @@ export function classifyNumericAwb(
     };
   }
 
-  // 6. 14 cyfr (wyklucz GS1 0034/00/01): DPD przy jawnym kontekście/prefiksie 0[2-9], inaczej ostrzeżenie FedEx
+  // 4. 14 cyfr (wyklucz GS1): FedEx z ostrzeżeniem o ręcznej weryfikacji
   if (cleaned.length === 14 && !isGs1Prefix) {
-    const hasDpdCtx = /\b(DPD|CHRONOPOST)\b/i.test(fullContext);
-    const isDpdPlPrefix = /^0[2-9]\d{12}$/.test(cleaned);
-    if (hasDpdCtx || isDpdPlPrefix) {
-      return {
-        raw: rawToken,
-        awb: cleaned,
-        carrier: PackageCarrier.DPD,
-        valid: true,
-        colliTotal,
-        weightKg,
-        warning: hasDpdCtx ? undefined : 'Numer 14-cyfrowy (DPD) — potwierdź przewoźnika na etykiecie.',
-      };
-    }
     return {
       raw: rawToken,
       awb: cleaned,
@@ -179,7 +139,7 @@ export function classifyNumericAwb(
     };
   }
 
-  // GS1 krótszy prefix bez pełnych 18 cyfr
+  // 5. GS1 krótszy prefix bez pełnych 18 cyfr
   if (isGs1Prefix && cleaned.length >= 14) {
     return {
       raw: rawToken,
@@ -189,6 +149,22 @@ export function classifyNumericAwb(
       colliTotal,
       weightKg,
       warning: 'Nietypowa długość kodu GS1 — rozpoznano jako DHL.',
+    };
+  }
+
+  // 6. Bardzo długi kod nie-GS1 (>=26 cyfr, np. etykieta FedEx PDF417/1D): ostatnie 12 cyfr
+  if (!isGs1Prefix && cleaned.length >= 26) {
+    const tail12 = cleaned.slice(-12);
+    return {
+      raw: rawToken,
+      awb: tail12,
+      carrier: PackageCarrier.FEDEX,
+      valid: true,
+      colliTotal,
+      weightKg,
+      warning: checkFedex12(tail12)
+        ? 'Wyodrębniono końcowe 12 cyfr z długiego kodu nie-GS1.'
+        : 'Wyodrębniono 12 cyfr z długiego kodu — sprawdź etykietę.',
     };
   }
 

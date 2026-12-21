@@ -24,9 +24,6 @@ export enum PackageSector {
 export const PACKAGE_CARRIERS: readonly PackageCarrier[] = [
   PackageCarrier.DHL,
   PackageCarrier.FEDEX,
-  PackageCarrier.DPD,
-  PackageCarrier.GLS,
-  PackageCarrier.INPOST,
   PackageCarrier.INNE,
 ];
 

@@ -50,11 +50,16 @@ export const GateAdrDialog: React.FC<GateAdrDialogProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanUn = adrUn.trim();
+    if (cleanUn && !/^\d{4}$/.test(cleanUn)) {
+      setError('Numer UN musi składać się z dokładnie 4 cyfr (np. 1263).');
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
     try {
       await onSave({
-        adrUn: adrUn.trim() || undefined,
+        adrUn: cleanUn || undefined,
         adrClass: adrClass.trim() || undefined,
         adrPackingGroup: (packingGroup as 'I' | 'II' | 'III') || null,
         adrNotes: adrNotes.trim() || undefined,

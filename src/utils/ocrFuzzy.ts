@@ -5,9 +5,6 @@ export interface CarrierScoreResult {
   confidence: number;
   pointsDhl: number;
   pointsFedex: number;
-  pointsDpd: number;
-  pointsGls: number;
-  pointsInpost: number;
   isGs1Dhl: boolean;
 }
 
@@ -23,9 +20,8 @@ export interface OcrCandidateScore {
 
 const DHL_SIGNAL_RE = /\b(DHL|JJD|EXPRESS)\b/i;
 const FEDEX_SIGNAL_RE = /\b(FEDEX|FDX)\b|TRK#/i;
-const DPD_SIGNAL_RE = /\b(DPD|CHRONOPOST)\b/i;
-const GLS_SIGNAL_RE = /\b(GLS)\b/i;
-const INPOST_SIGNAL_RE = /\b(INPOST|PACZKOMAT)\b/i;
+const DEMO_TEST_RE = /(?:^|[\s_\-[\(])(DEMO|TEST|MOCK)(?:$|[\s_\-\]\)])/i;
+const DIGIT_LIKE_CHAR_RE = /[0-9OQDIl|ZSGB]/;
 
 const SECTOR_STOPWORDS = new Set([
   'ZOSTAJE',
@@ -35,17 +31,59 @@ const SECTOR_STOPWORDS = new Set([
   'WYDANO',
   'DHL',
   'FEDEX',
-  'DPD',
-  'GLS',
-  'INPOST',
   'INNE',
   'BRAK',
   'NONE',
   'NULL',
+  'COLLI',
+  'SZT',
+  'PCS',
+  'PACZKI',
+  'PACZEK',
+  'PACKS',
+  'WAGA',
+  'MASA',
+  'WEIGHT',
+  'KG',
+  'G',
+  'BRUTTO',
+  'NETTO',
+  'WT',
+  'HAWB',
+  'AWB',
+  'TRK',
+  'LP',
+  'NO',
+  'NR',
+  'FDX',
+  'EXPRESS',
+  'UNKNOWN',
+  'TRACKING',
+  'NUMBER',
+  'NUMER',
+  'LICZBA',
 ]);
 
 export function cleanAwbToken(raw: string): string {
   return raw.trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '').toUpperCase();
+}
+
+export function isDemoOrTestText(text: string): boolean {
+  if (!text) return false;
+  return DEMO_TEST_RE.test(text);
+}
+
+/**
+ * Wyodrębnia wyłącznie numery DHL (JJD... lub dokładnie 10 cyfr).
+ */
+export function cleanDhlOnly(raw: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toUpperCase();
+  const jjdMatch = trimmed.match(/\b(JJD[0-9]{8,22})\b/);
+  if (jjdMatch) return jjdMatch[1];
+  const digitsMatch = trimmed.match(/(?:^|\D)([0-9]{10})(?:\D|$)/);
+  if (digitsMatch) return digitsMatch[1];
+  return null;
 }
 
 export function isGs1DhlNumber(cleanDigits: string): boolean {
@@ -54,30 +92,58 @@ export function isGs1DhlNumber(cleanDigits: string): boolean {
 }
 
 /**
- * Naprawa typowych pomylek OCR (O->0, I->1, B->8) WYLACZNIE dla kandydatow AWB
- * (z zachowaniem opcjonalnego prefiksu JJD). Nigdy nie wywolywana na nazwach sektorow.
+ * Naprawa typowych pomyłek OCR wyłącznie dla kandydatów AWB (nigdy na nazwach sektorów).
+ * Próg >=60% znaków cyfrowopodobnych; O/Q/D->0, I/l/|->1, Z->2, S->5, G->6, B->8.
  */
 export function repairOcrAwbToken(rawToken: string): string {
-  const cleaned = cleanAwbToken(rawToken);
-  if (!cleaned) return '';
-  const hasJjd = cleaned.startsWith('JJD');
-  const body = hasJjd ? cleaned.slice(3) : cleaned;
-  const repairedBody = body.replace(/O/g, '0').replace(/I/g, '1').replace(/B/g, '8');
-  if (/^\d{8,24}$/.test(repairedBody)) {
-    return hasJjd ? `JJD${repairedBody}` : repairedBody;
+  const rawTrimmed = rawToken.trim().replace(/^[^A-Za-z0-9|]+|[^A-Za-z0-9|]+$/g, '');
+  if (!rawTrimmed) return '';
+  const hasJjd = rawTrimmed.toUpperCase().startsWith('JJD');
+  const body = hasJjd ? rawTrimmed.slice(3) : rawTrimmed;
+  if (!body) return rawTrimmed.toUpperCase();
+
+  let digitLikeCount = 0;
+  for (let i = 0; i < body.length; i++) {
+    if (DIGIT_LIKE_CHAR_RE.test(body[i])) digitLikeCount += 1;
   }
-  return cleaned;
+  const ratio = digitLikeCount / body.length;
+  if (ratio < 0.6) {
+    return cleanAwbToken(rawToken);
+  }
+
+  let repaired = '';
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    const up = ch.toUpperCase();
+    if (up === 'O' || up === 'Q' || (up === 'D' && (i >= 3 || ratio >= 0.75))) {
+      repaired += '0';
+    } else if (up === 'I' || ch === 'l' || ch === '|') {
+      repaired += '1';
+    } else if (up === 'Z') {
+      repaired += '2';
+    } else if (up === 'S') {
+      repaired += '5';
+    } else if (up === 'G') {
+      repaired += '6';
+    } else if (up === 'B') {
+      repaired += '8';
+    } else {
+      repaired += up;
+    }
+  }
+
+  if (/^\d{8,24}$/.test(repaired)) {
+    return hasJjd ? `JJD${repaired}` : repaired;
+  }
+  return cleanAwbToken(rawToken);
 }
 
 /**
- * Scoring przewoznika:
- * - GS1 00/01/0034 (18-22 cyfr) ZAWSZE jako DHL w pierwszej kolejnosci
- * - DHL: sygnaly DHL/JJD/EXPRESS (+2), 10 cyfr (+1)
- * - FedEx: sygnaly FEDEX/FDX/TRK# (+2), 12 lub 15 cyfr (+1)
- * - DPD: sygnaly DPD/CHRONOPOST (+2), 14 znakow alfanumerycznych lub 14 cyfr (0[2-9]...) (+1)
- * - GLS: sygnal GLS (+2), 11 cyfr (+1)
- * - InPost: sygnaly INPOST/PACZKOMAT (+2), 24 cyfry (+1)
- * - confidence = min(0.99, 0.55 + pts * 0.14), remis DHL/FedEx => DHL (0.6)
+ * Scoring przewoźnika wg reguł APK v10 (wyłącznie DHL, FedEx, INNE):
+ * - GS1 00/01/0034 (18-22 cyfr) zawsze jako DHL w pierwszej kolejności
+ * - DHL: sygnały DHL/JJD/EXPRESS (+2), 10 cyfr (+1)
+ * - FedEx: sygnały FEDEX/FDX/TRK# (+2), 12/15 cyfr (+1)
+ * - remis DHL/FedEx => DHL (0.60)
  */
 export function scoreCarrierForToken(token: string, context = ''): CarrierScoreResult {
   const cleaned = repairOcrAwbToken(token);
@@ -89,18 +155,12 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
       confidence: 0.99,
       pointsDhl: 3,
       pointsFedex: 0,
-      pointsDpd: 0,
-      pointsGls: 0,
-      pointsInpost: 0,
       isGs1Dhl: true,
     };
   }
 
   let pointsDhl = 0;
   let pointsFedex = 0;
-  let pointsDpd = 0;
-  let pointsGls = 0;
-  let pointsInpost = 0;
 
   if (DHL_SIGNAL_RE.test(full) || cleaned.startsWith('JJD')) pointsDhl += 2;
   if (/^\d{10}$/.test(cleaned)) pointsDhl += 1;
@@ -108,16 +168,7 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
   if (FEDEX_SIGNAL_RE.test(full)) pointsFedex += 2;
   if (/^\d{12}$/.test(cleaned) || /^\d{15}$/.test(cleaned)) pointsFedex += 1;
 
-  if (DPD_SIGNAL_RE.test(full)) pointsDpd += 2;
-  if (/^(?:\d{13}[A-Z]|\d{12}[A-Z][A-Z0-9]|0[2-9]\d{12})$/.test(cleaned)) pointsDpd += 1;
-
-  if (GLS_SIGNAL_RE.test(full)) pointsGls += 2;
-  if (/^\d{11}$/.test(cleaned)) pointsGls += 1;
-
-  if (INPOST_SIGNAL_RE.test(full)) pointsInpost += 2;
-  if (/^\d{24}$/.test(cleaned)) pointsInpost += 1;
-
-  const total = pointsDhl + pointsFedex + pointsDpd + pointsGls + pointsInpost;
+  const total = pointsDhl + pointsFedex;
   if (total === 0) {
     if (/^\d{14}$/.test(cleaned) || /^\d{20}$/.test(cleaned) || /^\d{22}$/.test(cleaned)) {
       return {
@@ -125,9 +176,6 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
         confidence: 0.69,
         pointsDhl: 0,
         pointsFedex: 1,
-        pointsDpd: 0,
-        pointsGls: 0,
-        pointsInpost: 0,
         isGs1Dhl: false,
       };
     }
@@ -136,42 +184,27 @@ export function scoreCarrierForToken(token: string, context = ''): CarrierScoreR
       confidence: 0.55,
       pointsDhl: 0,
       pointsFedex: 0,
-      pointsDpd: 0,
-      pointsGls: 0,
-      pointsInpost: 0,
       isGs1Dhl: false,
     };
   }
 
-  const maxPts = Math.max(pointsDhl, pointsFedex, pointsDpd, pointsGls, pointsInpost);
-  const tiedCount = [pointsDhl, pointsFedex, pointsDpd, pointsGls, pointsInpost].filter((p) => p === maxPts).length;
-
-  let winner = PackageCarrier.INNE;
-  if (pointsDhl === maxPts && tiedCount > 1) {
+  if (pointsDhl > 0 && pointsDhl === pointsFedex) {
     return {
       carrier: PackageCarrier.DHL,
       confidence: 0.6,
       pointsDhl,
       pointsFedex,
-      pointsDpd,
-      pointsGls,
-      pointsInpost,
       isGs1Dhl: false,
     };
-  } else if (pointsDhl === maxPts) winner = PackageCarrier.DHL;
-  else if (pointsFedex === maxPts) winner = PackageCarrier.FEDEX;
-  else if (pointsDpd === maxPts) winner = PackageCarrier.DPD;
-  else if (pointsGls === maxPts) winner = PackageCarrier.GLS;
-  else if (pointsInpost === maxPts) winner = PackageCarrier.INPOST;
+  }
 
+  const winner = pointsDhl > pointsFedex ? PackageCarrier.DHL : PackageCarrier.FEDEX;
+  const maxPts = Math.max(pointsDhl, pointsFedex);
   return {
     carrier: winner,
     confidence: Math.min(0.99, 0.55 + maxPts * 0.14),
     pointsDhl,
     pointsFedex,
-    pointsDpd,
-    pointsGls,
-    pointsInpost,
     isGs1Dhl: false,
   };
 }
@@ -186,12 +219,7 @@ export function scoreOcrCandidate(
     score = 96;
   } else if (opts.carrier === PackageCarrier.DHL) {
     score = 92;
-  } else if (
-    opts.carrier === PackageCarrier.FEDEX ||
-    opts.carrier === PackageCarrier.DPD ||
-    opts.carrier === PackageCarrier.GLS ||
-    opts.carrier === PackageCarrier.INPOST
-  ) {
+  } else if (opts.carrier === PackageCarrier.FEDEX) {
     score = 88;
   } else if (cleaned.length >= 10) {
     score = 55;
@@ -237,8 +265,8 @@ const KNOWN_SECTORS_FOR_FUZZY: ReadonlyArray<{ label: string; sector: PackageSec
 ];
 
 /**
- * Normalizacja aliasow sektorow oraz mapowanie ZOSTAJE/MAGAZYN/BUFOR jako STATUS (nie sektor).
- * Fuzzy Levenshtein max distance = 1 (B10 != B25, poniewaz dystans wynosi 2).
+ * Normalizacja aliasów sektorów oraz statusów (bez mylenia ze słowami stop-listy).
+ * Fuzzy Levenshtein max distance = 1 (B10 != B25, dystans wynosi 2).
  */
 export function normalizeSectorAndStatusHint(raw: string): {
   sector: PackageSector | null;
@@ -247,11 +275,14 @@ export function normalizeSectorAndStatusHint(raw: string): {
   const trimmed = raw.trim().toUpperCase().replace(/\s+/g, ' ');
   if (!trimmed) return { sector: null, statusHint: null };
 
-  if (trimmed === 'ZOSTAJE' || trimmed === 'MAGAZYN' || trimmed === 'BUFOR') {
+  if (/\b(WYDAN|SHIPPED|RELEASED|ISSUED)\b/.test(trimmed)) {
+    return { sector: null, statusHint: PackageStatus.WYDANE };
+  }
+  if (/\b(ZOSTAJE|HOLD|MAGAZYN|NA STANIE|BUFOR|STAY)\b/.test(trimmed)) {
     return { sector: null, statusHint: PackageStatus.ZOSTAJE };
   }
-  if (trimmed === 'WYDANE' || trimmed === 'WYDANO' || trimmed === 'ISSUED') {
-    return { sector: null, statusHint: PackageStatus.WYDANE };
+  if (/\b(OCZEK|DOSTARCZ|INBOUND|PENDING)\b/.test(trimmed)) {
+    return { sector: null, statusHint: PackageStatus.OCZEKIWANIE };
   }
 
   const withoutPrefix = trimmed.replace(/^SEKTOR[\s:_-]*/i, '');
@@ -276,7 +307,6 @@ export function normalizeSectorAndStatusHint(raw: string): {
     return { sector: null, statusHint: null };
   }
 
-  // Fuzzy match max distance = 1 wylacznie dla tokenow podobnej dlugosci
   let best: PackageSector | null = null;
   let bestDist = 99;
   for (const cand of KNOWN_SECTORS_FOR_FUZZY) {
@@ -299,10 +329,12 @@ export function detectSectorAndStatusInText(
 ): { sector: PackageSector; status: PackageStatus } {
   const up = line.toUpperCase();
   let status = fallbackStatus;
-  if (/\b(WYDANE|WYDANO|ISSUED)\b/.test(up)) {
+  if (/\b(WYDANE|WYDANO|SHIPPED|RELEASED|ISSUED)\b/.test(up)) {
     status = PackageStatus.WYDANE;
-  } else if (/\b(ZOSTAJE|MAGAZYN|BUFOR|HOLD|STAY)\b/.test(up)) {
+  } else if (/\b(ZOSTAJE|MAGAZYN|BUFOR|HOLD|STAY|NA STANIE)\b/.test(up)) {
     status = PackageStatus.ZOSTAJE;
+  } else if (/\b(OCZEKIWANIE|DOSTARCZ|INBOUND|PENDING)\b/.test(up)) {
+    status = PackageStatus.OCZEKIWANIE;
   }
 
   const aliasChecks: ReadonlyArray<[RegExp, PackageSector]> = [

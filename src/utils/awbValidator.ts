@@ -129,22 +129,6 @@ export function classifySingleToken(
     if (numeric) return finalizeResult(numeric, fullContext, isBarcode);
   }
 
-  // DPD 14-znakowy kod alfanumeryczny (np. 0522123456789U lub 1234567890123A)
-  if (/^(?:\d{13}[A-Z]|\d{12}[A-Z][A-Z0-9])$/.test(cleaned)) {
-    return finalizeResult(
-      {
-        raw: token,
-        awb: cleaned,
-        carrier: PackageCarrier.DPD,
-        valid: true,
-        colliTotal,
-        weightKg,
-      },
-      fullContext,
-      isBarcode,
-    );
-  }
-
   // Ogólny poprawny kod alfanumeryczny (scoring przewoźnika z kontekstu, jeśli brak -> INNE)
   if (/^[A-Z0-9-]{8,35}$/.test(cleaned) && /\d{4,}/.test(cleaned)) {
     const scored = scoreCarrierForToken(cleaned, fullContext);

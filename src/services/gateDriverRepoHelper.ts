@@ -129,6 +129,23 @@ export async function ensureGateDriversSeeded(): Promise<void> {
   await kapiDb.gateDrivers.bulkPut(seed);
 }
 
+export function findDuplicateActivePlate(
+  plateRaw: string,
+  drivers: readonly GateDriver[],
+  excludeId?: string,
+): GateDriver | null {
+  const norm = normalizePlate(plateRaw).replace(/\s+/g, '');
+  if (norm.length < 4) return null;
+  for (const d of drivers) {
+    if (excludeId && d.id === excludeId) continue;
+    if (d.isDemoOrTest) continue;
+    if (d.status === 'WYJECHAL' || d.anonymizedAt) continue;
+    const otherNorm = normalizePlate(d.tractorPlate).replace(/\s+/g, '');
+    if (otherNorm === norm) return d;
+  }
+  return null;
+}
+
 export async function saveGateDriverOp(
   input: GateDriverInput,
   mode: 'MOCK' | 'FIREBASE',
@@ -141,6 +158,16 @@ export async function saveGateDriverOp(
   if (existing) {
     const editGuard = canEditDriver(existing);
     if (!editGuard.allowed) return { ok: false, error: editGuard.reason };
+  }
+  if (!input.isDemoOrTest && input.status !== 'WYJECHAL') {
+    const allDrivers = await kapiDb.gateDrivers.toArray();
+    const dup = findDuplicateActivePlate(tractorPlate, allDrivers, existing?.id ?? input.id);
+    if (dup) {
+      return {
+        ok: false,
+        error: `Pojazd ${tractorPlate} ma już otwarty wjazd na bramie (${dup.dock || 'bez rampy'}). Najpierw odnotuj wyjazd.`,
+      };
+    }
   }
   const now = Date.now();
   const nextStatus: GateDriverStatus =
@@ -186,7 +213,7 @@ export async function saveGateDriverOp(
   await appendGateAudit(
     record.id,
     existing ? 'UPDATE_GATE_ENTRY' : 'CREATE_GATE_ENTRY',
-    buildGateDriverAuditSummary(existing ? 'aktualizacja' : 'wjazd', record.id, record.status),
+    buildGateDriverAuditSummary(existing ? 'aktualizacja' : 'wjazd', record.id, record.status, input.actorUid),
     input.actorUid,
     record.id,
     mode,
@@ -209,7 +236,7 @@ export async function checkoutGateDriverOp(
   await appendGateAudit(
     next.id,
     'CHECKOUT_GATE_ENTRY',
-    buildGateDriverAuditSummary('wyjazd', next.id, next.status),
+    buildGateDriverAuditSummary('wyjazd', next.id, next.status, actorUid),
     actorUid,
     next.id,
     mode,
@@ -234,7 +261,7 @@ export async function undoCheckoutGateDriverOp(
   await appendGateAudit(
     next.id,
     'UNDO_CHECKOUT_GATE_ENTRY',
-    buildGateDriverAuditSummary('cofnięcie wyjazdu', next.id, next.status),
+    buildGateDriverAuditSummary('cofnięcie wyjazdu', next.id, next.status, actorUid),
     actorUid,
     next.id,
     mode,
@@ -260,7 +287,7 @@ export async function anonymizeExpiredDriversOp(
     await appendGateAudit(
       anon.id,
       'ANONYMIZE_GATE_ENTRY',
-      buildGateDriverAuditSummary('anonimizacja RODO', anon.id, anon.status),
+      buildGateDriverAuditSummary('anonimizacja RODO', anon.id, anon.status, actorUid),
       actorUid,
       anon.id,
       mode,

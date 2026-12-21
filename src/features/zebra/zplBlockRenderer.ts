@@ -18,6 +18,24 @@ export const LABEL_TOKENS = [
   '{{SERIA}}',
   '{{UWAGI}}',
   '{{DATA}}',
+  '{{SECTOR}}',
+  '{{CARRIER}}',
+  '{{WEIGHT}}',
+  '{{NOTE}}',
+  '{{LOCATION}}',
+  '{{REF}}',
+  '{{FLAGS}}',
+  '{{TIME}}',
+  '{{HEADER}}',
+  '{{OPERATOR}}',
+  '{{SEQ}}',
+] as const;
+
+export const APK_BARCODE_PRESETS = [
+  '{{AWB}}',
+  '{{CARRIER}}|{{AWB}}|{{SECTOR}}',
+  'WMS|{{AWB}}|{{SECTOR}}|{{COLLI}}|{{WEIGHT}}',
+  '{{AWB}}-{{SEQ}}',
 ] as const;
 
 export interface LabelTokenContext {
@@ -29,6 +47,20 @@ export interface LabelTokenContext {
   seria: string;
   uwagi: string;
   data: string;
+  location?: string;
+  ref?: string;
+  flags?: string;
+  time?: string;
+  header?: string;
+  operator?: string;
+  seq?: string;
+}
+
+export function formatSeriesSeq(baseValue: number, index: number, step = 1, padWidth = 1): string {
+  const safePad = Math.min(10, Math.max(1, Math.round(padWidth)));
+  const safeStep = Number.isFinite(step) ? Math.trunc(step) : 1;
+  const val = Math.max(0, Math.trunc(baseValue) + index * safeStep);
+  return String(val).padStart(safePad, '0');
 }
 
 export interface CompileBlocksOptions {
@@ -62,13 +94,36 @@ export function mmToDpiDots(mm: number, dpi: ZebraDpi): number {
 }
 
 export function clampDarkness(val: number | undefined): number {
-  if (typeof val !== 'number' || !Number.isFinite(val)) return 15;
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 18;
   return Math.min(30, Math.max(0, Math.round(val)));
 }
 
 export function clampSpeed(val: number | undefined): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return 4;
   return Math.min(14, Math.max(2, Math.round(val)));
+}
+
+export function substituteRawText(templateText: string, ctx: LabelTokenContext): string {
+  return templateText
+    .replace(/\{\{AWB\}\}/g, ctx.awb)
+    .replace(/\{\{SEKTOR\}\}/g, ctx.sektor)
+    .replace(/\{\{SECTOR\}\}/g, ctx.sektor)
+    .replace(/\{\{KURIER\}\}/g, ctx.kurier)
+    .replace(/\{\{CARRIER\}\}/g, ctx.kurier)
+    .replace(/\{\{COLLI\}\}/g, ctx.colli)
+    .replace(/\{\{WAGA\}\}/g, ctx.waga)
+    .replace(/\{\{WEIGHT\}\}/g, ctx.waga)
+    .replace(/\{\{SERIA\}\}/g, ctx.seria)
+    .replace(/\{\{SEQ\}\}/g, ctx.seq ?? ctx.seria)
+    .replace(/\{\{UWAGI\}\}/g, ctx.uwagi)
+    .replace(/\{\{NOTE\}\}/g, ctx.uwagi)
+    .replace(/\{\{DATA\}\}/g, ctx.data)
+    .replace(/\{\{TIME\}\}/g, ctx.time ?? ctx.data)
+    .replace(/\{\{LOCATION\}\}/g, ctx.location ?? ctx.sektor)
+    .replace(/\{\{REF\}\}/g, ctx.ref ?? '')
+    .replace(/\{\{FLAGS\}\}/g, ctx.flags ?? '')
+    .replace(/\{\{HEADER\}\}/g, ctx.header ?? '')
+    .replace(/\{\{OPERATOR\}\}/g, ctx.operator ?? '');
 }
 
 /**
@@ -80,28 +135,7 @@ export function substituteAndSanitizeZpl(
   ctx: LabelTokenContext,
   maxLen = 80,
 ): string {
-  const replaced = templateText
-    .replace(/\{\{AWB\}\}/g, ctx.awb)
-    .replace(/\{\{SEKTOR\}\}/g, ctx.sektor)
-    .replace(/\{\{KURIER\}\}/g, ctx.kurier)
-    .replace(/\{\{COLLI\}\}/g, ctx.colli)
-    .replace(/\{\{WAGA\}\}/g, ctx.waga)
-    .replace(/\{\{SERIA\}\}/g, ctx.seria)
-    .replace(/\{\{UWAGI\}\}/g, ctx.uwagi)
-    .replace(/\{\{DATA\}\}/g, ctx.data);
-  return sanitizeZplText(replaced, maxLen);
-}
-
-export function substituteRawText(templateText: string, ctx: LabelTokenContext): string {
-  return templateText
-    .replace(/\{\{AWB\}\}/g, ctx.awb)
-    .replace(/\{\{SEKTOR\}\}/g, ctx.sektor)
-    .replace(/\{\{KURIER\}\}/g, ctx.kurier)
-    .replace(/\{\{COLLI\}\}/g, ctx.colli)
-    .replace(/\{\{WAGA\}\}/g, ctx.waga)
-    .replace(/\{\{SERIA\}\}/g, ctx.seria)
-    .replace(/\{\{UWAGI\}\}/g, ctx.uwagi)
-    .replace(/\{\{DATA\}\}/g, ctx.data);
+  return sanitizeZplText(substituteRawText(templateText, ctx), maxLen);
 }
 
 export function getBuiltInPresetBlocks(
@@ -216,7 +250,7 @@ function compileSingleLabel(
         lines.push(`^FO${xDots},${yDots}^BEN,${hDots},Y,N^FD${checked.sanitized}^FS`);
       } else if (sym === 'itf14') {
         lines.push(`^BY${modDots},3,${hDots}`);
-        lines.push(`^FO${xDots},${yDots}^BIN,${hDots},Y,N^FD${checked.sanitized}^FS`);
+        lines.push(`^FO${xDots},${yDots}^B2N,${hDots},Y,N,N^FD${checked.sanitized}^FS`);
       } else if (sym === 'qrcode') {
         const mag = Math.min(10, Math.max(2, Math.round((b.moduleWidth ?? 4) * scaleFactor)));
         lines.push(`^FO${xDots},${yDots}^BQN,2,${mag}^FDLA,${checked.sanitized}^FS`);

@@ -38,22 +38,48 @@ export const DEFAULT_OCR_CONFIG: OcrAdapterConfig = {
   systemInstruction: DEFAULT_OCR_SYSTEM_INSTRUCTION,
 };
 
-const MIN_429_COOLDOWN_MS = 60_000;
+export const OCR_PROXY_LIMITS = {
+  maxPx: 1600,
+  maxBytes: 7 * 1024 * 1024,
+  maxPasses: 3,
+  passTimeoutsMs: [25_000, 30_000, 30_000] as const,
+} as const;
+
+const MIN_429_COOLDOWN_MS = 5_000;
+const DEFAULT_429_COOLDOWN_MS = 60_000;
 const MAX_429_COOLDOWN_MS = 600_000;
+const RETRY_TEXT_RE = /retry[-_ ]?(?:after|in)\D{0,6}(\d+(?:\.\d+)?)\s*(ms|s|sec|sek|m|min)?/i;
+
+export function parseRetryAfterSecondsFromText(text: string | null | undefined): number | null {
+  if (!text) return null;
+  const match = text.match(RETRY_TEXT_RE);
+  if (!match) return null;
+  const val = Number(match[1]);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  const unit = (match[2] ?? 's').toLowerCase();
+  if (unit === 'ms') return val / 1000;
+  if (unit === 'm' || unit === 'min') return val * 60;
+  return val;
+}
 
 export function compute429CooldownMs(retryAfterHeader: string | null, attempt = 1): number {
   if (retryAfterHeader) {
-    const seconds = Number(retryAfterHeader.trim());
+    const trimmed = retryAfterHeader.trim();
+    const seconds = Number(trimmed);
     if (Number.isFinite(seconds) && seconds > 0) {
       return Math.min(MAX_429_COOLDOWN_MS, Math.max(MIN_429_COOLDOWN_MS, seconds * 1000));
     }
-    const dateMs = Date.parse(retryAfterHeader);
+    const textSeconds = parseRetryAfterSecondsFromText(trimmed);
+    if (textSeconds !== null) {
+      return Math.min(MAX_429_COOLDOWN_MS, Math.max(MIN_429_COOLDOWN_MS, textSeconds * 1000));
+    }
+    const dateMs = Date.parse(trimmed);
     if (Number.isFinite(dateMs)) {
       const delta = dateMs - Date.now();
       return Math.min(MAX_429_COOLDOWN_MS, Math.max(MIN_429_COOLDOWN_MS, delta));
     }
   }
-  return Math.min(MAX_429_COOLDOWN_MS, MIN_429_COOLDOWN_MS * Math.max(1, attempt));
+  return Math.min(MAX_429_COOLDOWN_MS, DEFAULT_429_COOLDOWN_MS * Math.max(1, attempt));
 }
 
 export function buildSeparatedOcrRequestPayload(

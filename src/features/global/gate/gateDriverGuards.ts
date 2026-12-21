@@ -118,7 +118,14 @@ export function anonymizeDriverRecord(driver: GateDriver, now: number = Date.now
 
 /**
  * Buduje opis do gate_audit bez jakichkolwiek danych osobowych (ZERO driverName, tablic i notes!).
+ * Format APK v10: prefiks "Rampa:" i sufiks " • <op>".
  */
-export function buildGateDriverAuditSummary(action: string, recordId: string, status: GateDriverStatus): string {
-  return `Brama [${recordId}] · ${action} · status: ${GATE_DRIVER_STATUS_LABELS[status]}`;
+export function buildGateDriverAuditSummary(
+  action: string,
+  recordId: string,
+  status: GateDriverStatus,
+  operatorLabel = 'system',
+): string {
+  const safeOp = operatorLabel.trim().slice(0, 48) || 'system';
+  return `Rampa: [${recordId}] · ${action} · status: ${GATE_DRIVER_STATUS_LABELS[status]} • ${safeOp}`;
 }

@@ -8,12 +8,15 @@ import {
   stringifyV10JsonBackup,
 } from '../features/packages/backupJson';
 import { deduplicateBatchEntries } from '../features/packages/batchDedup';
-import { buildT1Groups, generateNextT1GroupId } from '../features/packages/t1/t1Groups';
+import { buildT1Groups, generateNextT1GroupId, generateT1UuidGroupId } from '../features/packages/t1/t1Groups';
 import { buildSafeTrackingUrls } from '../features/packages/TrackingModal';
 import { validateBarcodePayload } from '../features/zebra/barcodeValidator';
 import {
+  clampDarkness,
   compileBlocksToZpl,
+  formatSeriesSeq,
   getBuiltInPresetBlocks,
+  substituteRawText,
 } from '../features/zebra/zplBlockRenderer';
 import {
   createHidBuffer,
@@ -248,6 +251,7 @@ test('T1 Grupy: bezkolizyjny generator KK-NST-001 (max+1) i grupowanie', () => {
     makeAtypical({ id: 't2', groupId: 'KK-NST-002' }),
   ];
   assert.equal(generateNextT1GroupId(records), 'KK-NST-005');
+  assert.match(generateT1UuidGroupId(), /^KK-NST-\d{8}-[0-9A-F]{8}$/);
   const grouped = buildT1Groups(records);
   assert.equal(grouped.groups[0].groupId, 'KK-NST-004');
   assert.equal(grouped.groups.length, 2);
@@ -280,13 +284,24 @@ test('Zebra Pro ZPL II: 7 symbologii, blokada błędnego kodu, skalowanie DPI, s
     blocks, context: ctx, preset: '100x150', dpi: 600, darkness: 22, speed: 6, copies: 1,
   });
   assert.equal(res.ok, true);
+  assert.equal(clampDarkness(undefined), 18);
+  assert.equal(formatSeriesSeq(10, 2, 5, 4), '0020');
+  assert.equal(
+    substituteRawText('{{CARRIER}}|{{AWB}}|{{SECTOR}}|{{WEIGHT}}|{{LOCATION}}|{{OPERATOR}}|{{SEQ}}', {
+      ...ctx,
+      operator: 'OP1',
+      seq: '003',
+    }),
+    'DHL^XZ^XA|590123412345|PATON|10 kg|PATON|OP1|003',
+  );
+  assert.equal(validateBarcodePayload('itf14', '1234567890123').sanitized, '01234567890123');
   assert.ok(res.zpl.includes('^PW2362'));
   assert.ok(res.zpl.includes('~SD22'));
   assert.ok(res.zpl.includes('^PR6'));
   assert.ok(res.zpl.includes('^BCN'));
   assert.ok(res.zpl.includes('^B3N'));
   assert.ok(res.zpl.includes('^BEN'));
-  assert.ok(res.zpl.includes('^BIN'));
+  assert.ok(res.zpl.includes('^B2N'));
   assert.ok(res.zpl.includes('^BQN'));
   assert.ok(res.zpl.includes('^BXN'));
   assert.ok(res.zpl.includes('^B7N'));

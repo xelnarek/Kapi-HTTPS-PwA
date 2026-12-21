@@ -19,6 +19,7 @@ import { WarehouseFormatters } from '../../utils/formatters';
 import type { ZebraDraftTarget } from '../zebra/useZebraState';
 import { DatabaseModals } from './DatabaseModals';
 import { DatabasePaginationBar } from './DatabasePaginationBar';
+import { DatabaseSearchBar } from './DatabaseSearchBar';
 import { DatabaseSummaryBar } from './DatabaseSummaryBar';
 import { PackageCard } from './PackageCard';
 
@@ -53,6 +54,7 @@ export function DatabaseTab({
 }: DatabaseTabProps) {
   const canDelete = canRoleDelete(userRole);
   const [viewTab, setViewTab] = useState<DbViewTab>('TO_SORT');
+  const [searchQuery, setSearchQuery] = useState('');
   const [carrierFilter, setCarrierFilter] = useState<PackageCarrier | 'ALL'>('ALL');
   const [sectorFilter, setSectorFilter] = useState<PackageSector | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<PackageStatus | 'ALL'>('ALL');
@@ -72,17 +74,25 @@ export function DatabaseTab({
   );
 
   const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return packages
       .filter((p) => !p.isDemoOrTest)
-      .filter((p) =>
-        viewTab === 'ISSUED_HISTORY'
-          ? p.status === PackageStatus.WYDANE
-          : p.status !== PackageStatus.WYDANE,
-      )
+      .filter((p) => (viewTab === 'ISSUED_HISTORY' ? p.status === PackageStatus.WYDANE : p.status !== PackageStatus.WYDANE))
       .filter((p) => (carrierFilter === 'ALL' ? true : p.carrier === carrierFilter))
       .filter((p) => (sectorFilter === 'ALL' ? true : p.sector === sectorFilter))
-      .filter((p) => (statusFilter === 'ALL' ? true : p.status === statusFilter));
-  }, [packages, viewTab, carrierFilter, sectorFilter, statusFilter]);
+      .filter((p) => (statusFilter === 'ALL' ? true : p.status === statusFilter))
+      .filter((p) => {
+        if (!q) return true;
+        const dateStr = new Date(p.updatedAt).toLocaleDateString('pl-PL');
+        return (
+          p.awb.toLowerCase().includes(q) ||
+          SECTOR_LABELS[p.sector].toLowerCase().includes(q) ||
+          STATUS_LABELS[p.status].toLowerCase().includes(q) ||
+          CARRIER_LABELS[p.carrier].toLowerCase().includes(q) ||
+          dateStr.includes(q)
+        );
+      });
+  }, [packages, viewTab, searchQuery, carrierFilter, sectorFilter, statusFilter]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -182,6 +192,7 @@ export function DatabaseTab({
         filteredAwbs={filtered.map((p) => p.awb)}
         onCopyAll={() => void handleCopyAllFiltered()}
       />
+      <DatabaseSearchBar value={searchQuery} onChange={setSearchQuery} />
       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0F1318] border border-[#26303D]">
         <button
           type="button"

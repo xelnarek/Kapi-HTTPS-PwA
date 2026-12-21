@@ -119,7 +119,7 @@ export function computeStagingAge(input: {
     };
   }
 
-  if (ageDays >= 7) {
+  if (ageDays >= 5) {
     return {
       status: 'OVERDUE',
       ageDays,

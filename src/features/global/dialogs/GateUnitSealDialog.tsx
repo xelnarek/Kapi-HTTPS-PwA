@@ -131,22 +131,36 @@ export const GateUnitSealDialog: React.FC<GateUnitSealDialogProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="text-[12px] font-medium text-[#97A3B4]">Wymiary (cm) i waga</span>
-            <div className="flex gap-1.5">
+          <div className="space-y-1.5 pt-1">
+            <span className="block text-[12px] font-medium text-[#97A3B4]">Wymiary (cm) i waga</span>
+            <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => { setLengthRaw('120'); setWidthRaw('80'); }}
-                className="px-2 py-1 rounded bg-[#141920] border border-[#26303D] text-[11px] font-semibold text-[#6B9EC8]"
+                onClick={() => { setLengthRaw('120'); setWidthRaw('80'); setHeightRaw('140'); }}
+                className="px-2 py-1 rounded bg-[#141920] border border-[#26303D] hover:border-[#6B9EC8] text-[11px] font-semibold text-[#6B9EC8]"
               >
-                EUR 120×80
+                EUR 120×80×140
               </button>
               <button
                 type="button"
-                onClick={() => { setLengthRaw('120'); setWidthRaw('100'); }}
-                className="px-2 py-1 rounded bg-[#141920] border border-[#26303D] text-[11px] font-semibold text-[#6B9EC8]"
+                onClick={() => { setLengthRaw('120'); setWidthRaw('100'); setHeightRaw('160'); }}
+                className="px-2 py-1 rounded bg-[#141920] border border-[#26303D] hover:border-[#6B9EC8] text-[11px] font-semibold text-[#6B9EC8]"
               >
-                ISO 120×100
+                ISO 120×100×160
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLengthRaw('80'); setWidthRaw('60'); setHeightRaw('120'); }}
+                className="px-2 py-1 rounded bg-[#141920] border border-[#26303D] hover:border-[#6B9EC8] text-[11px] font-semibold text-[#6B9EC8]"
+              >
+                Półpaleta 80×60×120
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLengthRaw('120'); setWidthRaw('80'); setHeightRaw('100'); }}
+                className="px-2 py-1 rounded bg-[#141920] border border-[#26303D] hover:border-[#6B9EC8] text-[11px] font-semibold text-[#6B9EC8]"
+              >
+                Skrzynia 120×80×100
               </button>
             </div>
           </div>

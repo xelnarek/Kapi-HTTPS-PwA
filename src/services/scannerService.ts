@@ -26,8 +26,12 @@ export interface ActiveScannerHandle {
   setTorch: (enabled: boolean) => Promise<boolean>;
 }
 
-export function clampCooldownMs(ms: number): number {
-  return Math.max(1000, Math.min(5000, ms));
+export function clampCooldownMs(ms: number, mode: 'single' | 'continuous' = 'single'): number {
+  if (!Number.isFinite(ms)) return mode === 'single' ? 2500 : 500;
+  if (mode === 'continuous') {
+    return Math.max(500, Math.min(5000, Math.round(ms)));
+  }
+  return Math.max(2500, Math.min(5000, Math.round(ms)));
 }
 
 export function stopVideoElementTracks(videoEl: HTMLVideoElement): void {

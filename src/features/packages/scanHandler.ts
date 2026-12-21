@@ -51,7 +51,7 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Feedba
         awb: existing.awb,
         carrier: existing.carrier,
         sector: opts.sector,
-        status: existing.status,
+        status: opts.defaultStatus ?? existing.status,
         colliTotal: Math.max(existing.colliTotal, opts.multiEnabled ? opts.multiTotal : 1),
         colliScanned: nextScanned,
         weightKg: item.weightKg ?? existing.weightKg,
