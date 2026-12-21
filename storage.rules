@@ -1,0 +1,72 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny dla wszystkich ścieżek poza 3 prefiksami zdjęć.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // WAŻNE: Reguły Storage używają Custom Claims zamiast firestore.exists(),
+    // ponieważ cross-service firestore.exists()/get() działa wyłącznie dla
+    // bazy "(default)" i nie wspiera nazwanych baz Firestore (named DB).
+    //
+    // Opcjonalny wariant wyłącznie dla bazy "(default)" (jeśli nie używasz claimu role):
+    // function isAuthorizedDefaultDb() {
+    //   return request.auth != null
+    //     && request.auth.token.email_verified == true
+    //     && firestore.exists(/databases/(default)/documents/authorized_users/$(request.auth.uid))
+    //     && firestore.get(/databases/(default)/documents/authorized_users/$(request.auth.uid)).data.enabled != false;
+    // }
+
+    function hasClaim(name) {
+      return request.auth != null && name in request.auth.token;
+    }
+
+    function isAuthorized() {
+      return request.auth != null
+        && hasClaim('email_verified')
+        && request.auth.token.email_verified == true
+        && hasClaim('warehouse')
+        && request.auth.token.warehouse == true;
+    }
+
+    function isAdminOrManager() {
+      return isAuthorized()
+        && request.auth.token.get('role', '') in ['ADMIN', 'MANAGER'];
+    }
+
+    function isValidJpegUpload(ownerId, photoFile) {
+      return isAuthorized()
+        && ownerId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && photoFile.matches('^[A-Za-z0-9_-]{1,128}\\.jpg$')
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg';
+    }
+
+    match /gate_photos/{deliveryId}/{photoFile} {
+      allow get: if isAuthorized();
+      allow list: if false;
+      allow create: if isValidJpegUpload(deliveryId, photoFile);
+      allow update: if false;
+      allow delete: if isAdminOrManager();
+    }
+
+    match /gate_dispatch_photos/{dispatchId}/{photoFile} {
+      allow get: if isAuthorized();
+      allow list: if false;
+      allow create: if isValidJpegUpload(dispatchId, photoFile);
+      allow update: if false;
+      allow delete: if isAdminOrManager();
+    }
+
+    match /atypical_photos/{recordId}/{photoFile} {
+      allow get: if isAuthorized();
+      allow list: if false;
+      allow create: if isValidJpegUpload(recordId, photoFile);
+      allow update: if false;
+      allow delete: if isAdminOrManager();
+    }
+  }
+}

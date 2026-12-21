@@ -1,0 +1,56 @@
+import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, type Auth } from 'firebase/auth';
+import { getFirestore, type Firestore } from 'firebase/firestore';
+import { getStorage, type FirebaseStorage } from 'firebase/storage';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
+import { getFirebaseEnv, isFirebaseConfigured, safeLog } from './env';
+
+export interface FirebaseBundle {
+  app: FirebaseApp;
+  auth: Auth;
+  db: Firestore;
+  storage: FirebaseStorage;
+  appCheck: AppCheck | null;
+}
+
+let cachedBundle: FirebaseBundle | null = null;
+
+export function getFirebaseBundle(): FirebaseBundle | null {
+  if (!isFirebaseConfigured()) {
+    return null;
+  }
+  if (cachedBundle) {
+    return cachedBundle;
+  }
+
+  const env = getFirebaseEnv();
+  const app = initializeApp({
+    apiKey: env.apiKey,
+    authDomain: env.authDomain,
+    projectId: env.projectId,
+    storageBucket: env.storageBucket || undefined,
+    messagingSenderId: env.messagingSenderId || undefined,
+    appId: env.appId,
+  });
+
+  let appCheck: AppCheck | null = null;
+  if (env.recaptchaSiteKey) {
+    try {
+      appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(env.recaptchaSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    } catch (err) {
+      safeLog('warn', 'Nie udało się zainicjalizować ochrony App Check', err);
+    }
+  }
+
+  const auth = getAuth(app);
+  const db = env.databaseId && env.databaseId !== '(default)'
+    ? getFirestore(app, env.databaseId)
+    : getFirestore(app);
+  const storage = getStorage(app);
+
+  cachedBundle = { app, auth, db, storage, appCheck };
+  return cachedBundle;
+}

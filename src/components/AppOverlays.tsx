@@ -1,0 +1,144 @@
+import { useEffect, useState } from 'react';
+import { ConflictDialog } from './ConflictDialog';
+import { DeadLetterDialog } from './DeadLetterDialog';
+import { ToastBanner, type ToastMessage } from './ToastBanner';
+import { ZebraPopover } from './ZebraPopover';
+import type { UserRole } from '../config/roles';
+import { PinSwitchDialog } from '../features/auth/PinSwitchDialog';
+import type { useZebraState } from '../features/zebra/useZebraState';
+import { ZebraPanelModal } from '../features/zebra/ZebraPanelModal';
+import { syncEngine } from '../sync/syncEngine';
+import type { PrinterBridgeStatus, ShiftOperator } from '../types/auth';
+import type { SyncConflictRecord, SyncOutboxItem } from '../types/sync';
+
+interface AppOverlaysProps {
+  zebraOpen: boolean;
+  setZebraOpen: (open: boolean) => void;
+  pinDialogOpen: boolean;
+  setPinDialogOpen: (open: boolean) => void;
+  deadLettersOpen: boolean;
+  setDeadLettersOpen: (open: boolean) => void;
+  activeOperator: ShiftOperator;
+  operators: ShiftOperator[];
+  activeOperatorId: string;
+  onUpdateOperators: (next: ShiftOperator[]) => void;
+  onSelectOperator: (id: string) => void;
+  printerStatus: PrinterBridgeStatus;
+  zebra: ReturnType<typeof useZebraState>;
+  isMockMode: boolean;
+  hidEnabled?: boolean;
+  onToggleHid?: () => void;
+  activeRole: UserRole;
+  onSwitchMockRole: (role: UserRole) => void;
+  deadLetters: SyncOutboxItem[];
+  conflicts: SyncConflictRecord[];
+  toast: ToastMessage | null;
+  onDismissToast: () => void;
+  onNotifyByTone: (msg: string, tone?: 'info' | 'warning' | 'danger') => void;
+}
+
+export function AppOverlays({
+  zebraOpen,
+  setZebraOpen,
+  pinDialogOpen,
+  setPinDialogOpen,
+  deadLettersOpen,
+  setDeadLettersOpen,
+  activeOperator,
+  operators,
+  activeOperatorId,
+  onUpdateOperators,
+  onSelectOperator,
+  printerStatus,
+  zebra,
+  isMockMode,
+  hidEnabled,
+  onToggleHid,
+  activeRole,
+  onSwitchMockRole,
+  deadLetters,
+  conflicts,
+  toast,
+  onDismissToast,
+  onNotifyByTone,
+}: AppOverlaysProps) {
+  const [conflictsOpen, setConflictsOpen] = useState(false);
+
+  useEffect(() => {
+    if (conflicts.length > 0) setConflictsOpen(true);
+    else setConflictsOpen(false);
+  }, [conflicts.length]);
+
+  return (
+    <>
+      <ZebraPopover
+        open={zebraOpen}
+        operator={activeOperator}
+        printerStatus={printerStatus}
+        queuedCount={zebra.queuedCount}
+        hasError={zebra.hasError}
+        hidEnabled={hidEnabled}
+        isMockMode={isMockMode}
+        activeRole={activeRole}
+        onSwitchMockRole={onSwitchMockRole}
+        onToggleHid={onToggleHid}
+        onOpenZebraPanel={() => zebra.openForTarget(null)}
+        onClose={() => setZebraOpen(false)}
+        onOpenPinSwitch={() => setPinDialogOpen(true)}
+      />
+      <ZebraPanelModal
+        open={zebra.panelOpen}
+        config={zebra.config}
+        queue={zebra.queue}
+        bridgeOnline={zebra.bridgeOnline}
+        pinging={zebra.pinging}
+        draftTarget={zebra.draftTarget}
+        onClose={() => zebra.setPanelOpen(false)}
+        onSaveConfig={zebra.saveConfig}
+        onPingBridge={zebra.pingBridge}
+        onEnqueue={zebra.enqueueJob}
+        onRetryJob={zebra.sendJob}
+        onDeleteJob={zebra.deleteJob}
+        onClearQueue={zebra.clearQueue}
+        onToast={onNotifyByTone}
+      />
+      <PinSwitchDialog
+        open={pinDialogOpen}
+        operators={operators}
+        activeOperatorId={activeOperatorId}
+        onClose={() => setPinDialogOpen(false)}
+        onUpdateOperators={onUpdateOperators}
+        onSelectOperator={onSelectOperator}
+      />
+      <DeadLetterDialog
+        open={deadLettersOpen}
+        items={deadLetters}
+        onClose={() => setDeadLettersOpen(false)}
+        onRetry={(id) => void syncEngine.retryDeadLetter(id)}
+        onCancel={(id) => void syncEngine.cancelDeadLetter(id)}
+      />
+      <ConflictDialog
+        open={conflictsOpen && conflicts.length > 0}
+        conflicts={conflicts}
+        onClose={() => setConflictsOpen(false)}
+        onAcceptServer={(id) => {
+          void syncEngine.resolveConflict(id, 'ACCEPT_SERVER').then((res) => {
+            onNotifyByTone(
+              res.ok ? 'Przyjęto aktualną wersję z serwera.' : (res.error ?? 'Błąd konfliktu.'),
+              res.ok ? 'info' : 'danger',
+            );
+          });
+        }}
+        onKeepLocal={(id) => {
+          void syncEngine.resolveConflict(id, 'KEEP_LOCAL').then((res) => {
+            onNotifyByTone(
+              res.ok ? 'Zakolejkowano Twoją zmianę na aktualnej wersji serwera.' : (res.error ?? 'Blokada nadpisania.'),
+              res.ok ? 'warning' : 'danger',
+            );
+          });
+        }}
+      />
+      <ToastBanner toast={toast} onDismiss={onDismissToast} />
+    </>
+  );
+}

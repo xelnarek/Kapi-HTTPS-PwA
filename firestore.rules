@@ -1,0 +1,353 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny dla wszystkiego, co nie jest jawnie dozwolone poniżej.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function authDoc() {
+      return /databases/$(database)/documents/authorized_users/$(request.auth.uid);
+    }
+
+    function roleDoc() {
+      return /databases/$(database)/documents/gate_user_roles/$(request.auth.uid);
+    }
+
+    function hasClaim(name) {
+      return request.auth != null && name in request.auth.token;
+    }
+
+    function isEmailVerified() {
+      return hasClaim('email_verified') && request.auth.token.email_verified == true;
+    }
+
+    function isWarehouseClaim() {
+      return hasClaim('warehouse') && request.auth.token.warehouse == true;
+    }
+
+    function getRoleFromDoc() {
+      return exists(roleDoc()) ? get(roleDoc()).data.role : '';
+    }
+
+    function getRoleFromClaim() {
+      return request.auth != null ? request.auth.token.get('role', '') : '';
+    }
+
+    function isAuthorized() {
+      return request.auth != null
+        && isEmailVerified()
+        && (isWarehouseClaim() || exists(authDoc()))
+        && (!exists(authDoc()) || get(authDoc()).data.enabled != false);
+    }
+
+    function hasRole(allowed) {
+      return isAuthorized() && (getRoleFromDoc() in allowed || getRoleFromClaim() in allowed);
+    }
+
+    function isAdmin() {
+      return hasRole(['ADMIN']);
+    }
+
+    function isManagerOrAdmin() {
+      return hasRole(['ADMIN', 'MANAGER']);
+    }
+
+    function isValidRole(r) {
+      return r in ['ADMIN', 'MANAGER', 'OFFICE', 'WAREHOUSE'];
+    }
+
+    function hasValidAuditFields() {
+      return request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.serverUpdatedAt == request.time;
+    }
+
+    function hasNoAuditPii() {
+      let keys = request.resource.data.keys();
+      return !('email' in keys)
+        && !('phone' in keys)
+        && !('pesel' in keys)
+        && !('driverName' in keys)
+        && !('notes' in keys);
+    }
+
+    function isValidPackageStatus(s) {
+      return s in ['OCZEKIWANIE', 'ZOSTAJE', 'WYDANE'];
+    }
+
+    function isValidCarrier(c) {
+      return c in ['DHL', 'FEDEX', 'INNE'];
+    }
+
+    function isValidSector(sec) {
+      return sec in ['PATON', 'B25', 'B10', 'WC', 'BRAK'];
+    }
+
+    function isValidAtypicalStatus(s) {
+      return s in ['NOWE', 'W_ODPRAWIE', 'ZWOLNIONE', 'WSTRZYMANE'];
+    }
+
+    function isValidGateStage(st) {
+      return st in ['PRZYJECIE', 'PALETY', 'ZDJECIA', 'ZAMKNIECIE', 'RAPORT_100', 'WYDANIE_TIR', 'ARCHIWUM'];
+    }
+
+    function isValidGateUnitStatus(s) {
+      return s in ['NA_STANIE', 'ZABLOKOWANA', 'ZALADUNEK', 'WYDANA'];
+    }
+
+    function isValidGateDispatchStatus(s) {
+      return s in ['PLANOWANY', 'ZALADUNEK', 'WYJECHAL'];
+    }
+
+    function isValidGateDriverStatus(s) {
+      return s in ['OCZEKUJE', 'NA_PLACU', 'NA_RAMPIE', 'WYJECHAL'];
+    }
+
+    function isValidDirection(d) {
+      return d in ['EXPORT', 'IMPORT'];
+    }
+
+    function isValidCirStatus(c) {
+      return c in ['OK', 'DISCREPANCY'];
+    }
+
+    function isValidUnitOrigin(o) {
+      return o in ['OBCE', 'PIERWOTNE'];
+    }
+
+    function isValidRetentionTimestampCreate(val) {
+      return val is timestamp
+        && val >= request.time
+        && val <= request.time + duration.value(366, 'd');
+    }
+
+    // authorized_users: własny odczyt zawsze gdy zweryfikowany email (obsługa komunikatu dezaktywacji).
+    // Zapis wyłącznie ADMIN z ochroną przed self-lockout i bez zbędnych pól PII.
+    match /authorized_users/{uid} {
+      allow get: if request.auth != null && isEmailVerified() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'role',
+          'enabled',
+          'updatedAt',
+          'updatedByUid',
+          'serverUpdatedAt',
+          'schemaVersion',
+        ])
+        && isValidRole(request.resource.data.role)
+        && request.resource.data.enabled is bool
+        && hasValidAuditFields()
+        && !(request.auth.uid == uid && request.resource.data.enabled == false)
+        && !(request.auth.uid == uid && resource != null && request.resource.data.role != resource.data.role);
+      allow delete: if false;
+    }
+
+    // Jedno źródło prawdy roli (gate_user_roles): własny odczyt lub ADMIN.
+    match /gate_user_roles/{uid} {
+      allow get: if request.auth != null && isEmailVerified() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'role',
+          'enabled',
+          'updatedAt',
+          'updatedByUid',
+          'serverUpdatedAt',
+          'schemaVersion',
+        ])
+        && isValidRole(request.resource.data.role)
+        && request.resource.data.enabled is bool
+        && hasValidAuditFields()
+        && !(request.auth.uid == uid && request.resource.data.enabled == false)
+        && !(request.auth.uid == uid && resource != null && request.resource.data.role != resource.data.role);
+      allow delete: if false;
+    }
+
+    // active_users: tylko własny dokument, bez emaila i telefonu.
+    match /active_users/{uid} {
+      allow read: if isAuthorized();
+      allow create, update: if isAuthorized()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'department',
+          'lastSeenAt',
+          'updatedByUid',
+          'serverUpdatedAt',
+        ])
+        && hasValidAuditFields();
+      allow delete: if isAuthorized() && request.auth.uid == uid;
+    }
+
+    match /packages/{packageId} {
+      allow read: if isAuthorized();
+      allow create: if isAuthorized()
+        && request.resource.data.createdByUid == request.auth.uid
+        && hasValidAuditFields()
+        && isValidPackageStatus(request.resource.data.status)
+        && isValidCarrier(request.resource.data.carrier)
+        && isValidSector(request.resource.data.sector)
+        && request.resource.data.awb is string
+        && request.resource.data.awb.size() >= 6
+        && request.resource.data.awb.size() <= 40;
+      allow update: if isAuthorized()
+        && hasValidAuditFields()
+        && isValidPackageStatus(request.resource.data.status)
+        && isValidCarrier(request.resource.data.carrier)
+        && isValidSector(request.resource.data.sector);
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /atypical_records/{recordId} {
+      allow read: if isAuthorized();
+      allow create, update: if isAuthorized()
+        && hasValidAuditFields()
+        && isValidAtypicalStatus(request.resource.data.status)
+        && request.resource.data.mrn is string
+        && request.resource.data.mrn.size() >= 6
+        && request.resource.data.mrn.size() <= 32
+        && request.resource.data.sender is string
+        && request.resource.data.sender.size() <= 160
+        && request.resource.data.consignee is string
+        && request.resource.data.consignee.size() <= 160;
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /gate_deliveries/{deliveryId} {
+      allow read: if isAuthorized();
+      allow create, update: if isAuthorized()
+        && hasValidAuditFields()
+        && isValidGateStage(request.resource.data.stage)
+        && request.resource.data.reference is string
+        && request.resource.data.reference.size() >= 2
+        && request.resource.data.reference.size() <= 80
+        && (!('direction' in request.resource.data) || request.resource.data.direction == null || isValidDirection(request.resource.data.direction))
+        && (!('cirStatus' in request.resource.data) || request.resource.data.cirStatus == null || isValidCirStatus(request.resource.data.cirStatus));
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /gate_units/{unitId} {
+      allow read: if isAuthorized();
+      allow create, update: if isAuthorized()
+        && hasValidAuditFields()
+        && isValidGateUnitStatus(request.resource.data.status)
+        && request.resource.data.unitCode is string
+        && request.resource.data.unitCode.size() >= 2
+        && request.resource.data.unitCode.size() <= 40
+        && (!('origin' in request.resource.data) || request.resource.data.origin == null || isValidUnitOrigin(request.resource.data.origin))
+        && (
+          !(resource != null && resource.data.status == 'ZABLOKOWANA' && request.resource.data.status != 'ZABLOKOWANA')
+          || isManagerOrAdmin()
+        );
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /gate_dispatches/{dispatchId} {
+      allow read: if isAuthorized();
+      allow create, update: if isAuthorized()
+        && hasValidAuditFields()
+        && isValidGateDispatchStatus(request.resource.data.status)
+        && request.resource.data.truckPlate is string
+        && request.resource.data.truckPlate.size() >= 2
+        && request.resource.data.truckPlate.size() <= 32
+        && (
+          !(resource != null && resource.data.status == 'WYJECHAL' && request.resource.data.status != 'WYJECHAL')
+          || isManagerOrAdmin()
+        );
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /gate_dispatch_units/{linkId} {
+      allow read: if isAuthorized();
+      allow create, update: if isAuthorized()
+        && hasValidAuditFields()
+        && request.resource.data.dispatchId is string
+        && request.resource.data.unitId is string;
+      allow delete: if isAuthorized();
+    }
+
+    // gate_photos: brak zmiany storagePath, brak zerowania retentionExpiresAt, delete tylko ADMIN/MANAGER.
+    match /gate_photos/{photoId} {
+      allow read: if isAuthorized();
+      allow create: if isAuthorized()
+        && hasValidAuditFields()
+        && request.resource.data.storagePath is string
+        && !request.resource.data.storagePath.matches('.*\\.\\..*')
+        && isValidRetentionTimestampCreate(request.resource.data.retentionExpiresAt);
+      allow update: if isAuthorized()
+        && hasValidAuditFields()
+        && request.resource.data.storagePath == resource.data.storagePath
+        && request.resource.data.retentionExpiresAt is timestamp
+        && request.resource.data.retentionExpiresAt >= resource.data.retentionExpiresAt;
+      allow delete: if isManagerOrAdmin();
+    }
+
+    // gate_drivers: otwarte wjazdy ZAWSZE mają retentionExpiresAt == null.
+    match /gate_drivers/{driverId} {
+      allow read: if hasRole(['ADMIN', 'MANAGER', 'OFFICE']);
+      allow create: if isAuthorized()
+        && hasValidAuditFields()
+        && isValidGateDriverStatus(request.resource.data.status)
+        && (request.resource.data.get('isBlocked', false) == false || isManagerOrAdmin())
+        && (
+          (request.resource.data.status != 'WYJECHAL' && request.resource.data.retentionExpiresAt == null)
+          || (request.resource.data.status == 'WYJECHAL' && isValidRetentionTimestampCreate(request.resource.data.retentionExpiresAt))
+        );
+      allow update: if isAuthorized()
+        && hasValidAuditFields()
+        && isValidGateDriverStatus(request.resource.data.status)
+        && (
+          request.resource.data.get('isBlocked', false) == resource.data.get('isBlocked', false)
+          || isManagerOrAdmin()
+        )
+        && (
+          (request.resource.data.status != 'WYJECHAL'
+            && request.resource.data.retentionExpiresAt == null
+            && (resource.data.status != 'WYJECHAL' || isManagerOrAdmin()))
+          || (request.resource.data.status == 'WYJECHAL'
+            && (
+              request.resource.data.retentionExpiresAt == resource.data.retentionExpiresAt
+              || (request.resource.data.retentionExpiresAt is timestamp
+                && request.resource.data.retentionExpiresAt <= request.time + duration.value(366, 'd'))
+            ))
+        );
+      allow delete: if isManagerOrAdmin();
+    }
+
+    // Niemutowalne dzienniki audytu (append-only, bez pól PII).
+    match /audit_logs/{logId} {
+      allow read: if isManagerOrAdmin();
+      allow create: if isAuthorized()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && hasNoAuditPii();
+      allow update, delete: if false;
+    }
+
+    match /gate_audit/{logId} {
+      allow read: if isManagerOrAdmin();
+      allow create: if isAuthorized()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && hasNoAuditPii();
+      allow update, delete: if false;
+    }
+
+    match /gate_dispatch_reopen_history/{entryId} {
+      allow read: if isManagerOrAdmin();
+      allow create: if isManagerOrAdmin()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 8
+        && hasNoAuditPii();
+      allow update, delete: if false;
+    }
+  }
+}

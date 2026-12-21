@@ -1,0 +1,6 @@
+{
+  "name": "KapiKluska WMS",
+  "description": "System magazynowy HTTPS PWA z działami Paczki (T1/MRN) i Global (Gate CFS) w architekturze offline-first.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

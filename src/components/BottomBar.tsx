@@ -1,0 +1,116 @@
+import {
+  Archive,
+  Box,
+  Database,
+  DoorOpen,
+  FileSpreadsheet,
+  FileText,
+  LayoutGrid,
+  PackagePlus,
+  ScanBarcode,
+  Truck,
+} from 'lucide-react';
+import type { Department, GlobalTab, PaczkiTab } from '../types/auth';
+
+interface NavItem<T extends string> {
+  id: T;
+  label: string;
+  icon: typeof ScanBarcode;
+}
+
+const PACZKI_ITEMS: readonly NavItem<PaczkiTab>[] = [
+  { id: 'SKANUJ', label: 'SKANUJ', icon: ScanBarcode },
+  { id: 'BUFOR', label: 'BUFOR', icon: Archive },
+  { id: 'T1_MRN', label: 'T1/MRN', icon: FileText },
+  { id: 'BAZA', label: 'BAZA', icon: Database },
+  { id: 'RAPORT', label: 'RAPORT', icon: FileSpreadsheet },
+];
+
+const GLOBAL_ITEMS: readonly NavItem<GlobalTab>[] = [
+  { id: 'PULPIT', label: 'Pulpit', icon: LayoutGrid },
+  { id: 'DOSTAWY', label: 'Dostawy', icon: PackagePlus },
+  { id: 'WYDANIA', label: 'Wydania', icon: Truck },
+  { id: 'STANY', label: 'Stany', icon: Box },
+  { id: 'BRAMA', label: 'Brama', icon: DoorOpen },
+];
+
+interface BottomBarProps {
+  department: Department;
+  paczkiTab: PaczkiTab;
+  globalTab: GlobalTab;
+  onSelectPaczkiTab: (tab: PaczkiTab) => void;
+  onSelectGlobalTab: (tab: GlobalTab) => void;
+}
+
+export function BottomBar({
+  department,
+  paczkiTab,
+  globalTab,
+  onSelectPaczkiTab,
+  onSelectGlobalTab,
+}: BottomBarProps) {
+  const isPaczki = department === 'PACZKI';
+
+  return (
+    <nav
+      aria-label={isPaczki ? 'Nawigacja Paczki' : 'Nawigacja Global'}
+      className="no-print fixed bottom-0 left-0 right-0 z-40 bg-[#0F1318] border-t border-[#26303D] pb-safe"
+    >
+      <div className="max-w-6xl mx-auto grid grid-cols-5 h-[62px]">
+        {isPaczki
+          ? PACZKI_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = paczkiTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectPaczkiTab(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative min-h-[48px] flex flex-col items-center justify-center gap-1 px-0.5 transition-colors ${
+                    active ? 'text-[#6B9EC8]' : 'text-[#8896AA] hover:text-[#E3E8EF]'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      className="absolute top-0 left-3 right-3 h-[2px] bg-[#6B9EC8] rounded-b"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon className="w-[19px] h-[19px] shrink-0" aria-hidden="true" />
+                  <span className="text-[11px] leading-none font-semibold tracking-tight whitespace-nowrap truncate max-w-full">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })
+          : GLOBAL_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = globalTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectGlobalTab(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative min-h-[48px] flex flex-col items-center justify-center gap-1 px-0.5 transition-colors ${
+                    active ? 'text-[#6B9EC8]' : 'text-[#8896AA] hover:text-[#E3E8EF]'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      className="absolute top-0 left-3 right-3 h-[2px] bg-[#6B9EC8] rounded-b"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon className="w-[19px] h-[19px] shrink-0" aria-hidden="true" />
+                  <span className="text-[11px] leading-none font-semibold tracking-tight whitespace-nowrap truncate max-w-full">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+      </div>
+    </nav>
+  );
+}

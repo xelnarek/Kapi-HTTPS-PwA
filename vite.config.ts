@@ -1,0 +1,111 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+export default defineConfig(() => {
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'prompt',
+        includeAssets: [
+          'icon.svg',
+          'icon-maskable.svg',
+          'apple-touch-icon.png',
+          'pwa-192.png',
+          'pwa-512.png',
+          'pwa-maskable-512.png',
+        ],
+        manifest: {
+          id: '/',
+          name: 'KapiKluska WMS',
+          short_name: 'KapiKluska',
+          description: 'System magazynowy offline-first: Paczki (T1/MRN) i Global (Gate CFS).',
+          lang: 'pl',
+          theme_color: '#0B0E12',
+          background_color: '#0B0E12',
+          display: 'standalone',
+          start_url: '/',
+          scope: '/',
+          orientation: 'portrait-primary',
+          icons: [
+            {
+              src: '/pwa-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          navigateFallbackDenylist: [/^\/__\//],
+          globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}'],
+          cleanupOutdatedCaches: true,
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        },
+        devOptions: {
+          enabled: false,
+        },
+      }),
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+        },
+      },
+    ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/firebase/')) return 'vendor-firebase';
+            if (id.includes('/@zxing/')) return 'vendor-zxing';
+            if (id.includes('/bwip-js/')) return 'vendor-bwip';
+            if (id.includes('/chart.js/')) return 'vendor-chart';
+            if (id.includes('/jsbarcode/') || id.includes('/qrcode/')) return 'vendor-codes';
+            return 'vendor';
+          },
+        },
+      },
+    },
+    optimizeDeps: {
+      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
+    },
+    resolve: {
+      dedupe: ['react', 'react-dom'],
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
+    },
+    server: {
+      hmr: process.env.DISABLE_HMR !== 'true',
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});

@@ -1,0 +1,13 @@
+node_modules/
+build/
+dist/
+coverage/
+.firebase/
+.playwright-cli/
+playwright-report/
+test-results/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
