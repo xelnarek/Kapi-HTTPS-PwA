@@ -7,6 +7,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    base: '/Kapi-HTTPS-PwA/',
     plugins: [
       react(),
       tailwindcss(),
@@ -29,24 +30,24 @@ export default defineConfig(() => {
           theme_color: '#0B0E12',
           background_color: '#0B0E12',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          start_url: '/Kapi-HTTPS-PwA/',
+          scope: '/Kapi-HTTPS-PwA/',
           orientation: 'portrait-primary',
           icons: [
             {
-              src: '/pwa-192.png',
+              src: '/Kapi-HTTPS-PwA/pwa-192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512.png',
+              src: '/Kapi-HTTPS-PwA/pwa-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512.png',
+              src: '/Kapi-HTTPS-PwA/pwa-maskable-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
