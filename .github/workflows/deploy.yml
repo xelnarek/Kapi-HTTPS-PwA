@@ -17,6 +17,17 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      VITE_FIREBASE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID }}
+      VITE_FIREBASE_REGION: ${{ secrets.VITE_FIREBASE_REGION }}
+      VITE_FIREBASE_FUNCTIONS_REGION: ${{ secrets.VITE_FIREBASE_FUNCTIONS_REGION }}
+      VITE_RECAPTCHA_SITE_KEY: ${{ secrets.VITE_RECAPTCHA_SITE_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,6 +37,14 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: npm install
+      - name: Detect Firebase mode without exposing configuration
+        shell: bash
+        run: |
+          if [[ -n "$VITE_FIREBASE_API_KEY" && -n "$VITE_FIREBASE_AUTH_DOMAIN" && -n "$VITE_FIREBASE_PROJECT_ID" && -n "$VITE_FIREBASE_APP_ID" ]]; then
+            echo "Firebase config present: production build will use LIVE adapter."
+          else
+            echo "::warning::Firebase secrets are incomplete or missing. The deployed PWA will use MOCK mode (local IndexedDB demo data)."
+          fi
       - name: Verify TypeScript, unit tests and production PWA build
         run: npm run verify
       - name: Upload Pages artifact
