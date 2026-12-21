@@ -26,8 +26,8 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: npm install
-      - name: Build PWA
-        run: npm run build
+      - name: Verify TypeScript, unit tests and production PWA build
+        run: npm run verify
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
