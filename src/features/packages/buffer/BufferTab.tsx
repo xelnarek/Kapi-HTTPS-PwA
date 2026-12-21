@@ -388,11 +388,7 @@ export function BufferTab({ packages, uid, operatorName, onCommit, onNotify }: B
         confirmLabel="Wyczyść bufor"
         destructive
         onCancel={() => setClearDialogOpen(false)}
-        onConfirm={() => {
-          setClearDialogOpen(false);
-          void persistItems([]);
-          onNotify('info', 'Wyczyszczono bufor.');
-        }}
+        onConfirm={() => { setClearDialogOpen(false); void persistItems([]); onNotify('info', 'Wyczyszczono bufor.'); }}
       />
     </div>
   );

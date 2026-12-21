@@ -11,7 +11,7 @@
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/utils/*.test.ts",
-    "verify": "npm run typecheck && npm run test && npm run build"
+    "verify": "npm run typecheck && npm run test && npm run build && node scripts/validate-pwa-config.mjs"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",

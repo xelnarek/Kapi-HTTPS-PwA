@@ -18,6 +18,7 @@ import {
   PackageSector,
   STATUS_LABELS,
 } from '../../../types/packages';
+import { SectorDonutChart } from './SectorDonutChart';
 import type { ReportSummary } from './reportAnalytics';
 
 Chart.register(
@@ -175,24 +176,26 @@ export function ReportCharts({ summary }: ReportChartsProps) {
   }, [summary]);
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       <section className="rounded-xl bg-[#141920] border border-[#26303D] p-3">
-        <h3 className="text-[12px] font-semibold text-[#97A3B4] mb-2">Rozkład sektorów</h3>
-        <div className="relative h-52">
+        <h3 className="text-[12px] font-semibold text-[#97A3B4] mb-2">Rozkład sektorów (słupki)</h3>
+        <div className="relative h-56">
           <canvas ref={sectorCanvasRef} aria-label="Wykres liczby wpisów w sektorach" />
         </div>
       </section>
 
+      <SectorDonutChart bySector={summary.bySector} />
+
       <section className="rounded-xl bg-[#141920] border border-[#26303D] p-3">
         <h3 className="text-[12px] font-semibold text-[#97A3B4] mb-2">Statusy przesyłek</h3>
-        <div className="relative h-52">
+        <div className="relative h-56">
           <canvas ref={statusCanvasRef} aria-label="Wykres statusów przesyłek" />
         </div>
       </section>
 
       <section className="rounded-xl bg-[#141920] border border-[#26303D] p-3">
         <h3 className="text-[12px] font-semibold text-[#97A3B4] mb-2">Przewoźnicy</h3>
-        <div className="relative h-52">
+        <div className="relative h-56">
           <canvas ref={carrierCanvasRef} aria-label="Wykres liczby wpisów wg przewoźnika" />
         </div>
       </section>

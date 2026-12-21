@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Database, HardDrive, Printer, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Activity, AlertTriangle, Database, HardDrive, Printer, RefreshCw, ShieldCheck } from 'lucide-react';
 import { isFirebaseConfigured } from '../../../config/env';
-import { kapiDb } from '../../../db/kapiDb';
+import { isQuotaExceededError, kapiDb, QUOTA_EXCEEDED_MESSAGE_PL } from '../../../db/kapiDb';
 
 interface DiagnosticsSnapshot {
   dexieVersion: number;
@@ -11,6 +11,13 @@ interface DiagnosticsSnapshot {
   storageQuotaMb: string | null;
   persisted: boolean | null;
   swStatus: string;
+}
+
+interface SelfTestCheck {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string;
 }
 
 interface DiagnosticsPanelProps {
@@ -40,6 +47,8 @@ export function DiagnosticsPanel({
 }: DiagnosticsPanelProps) {
   const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null);
   const [requestingPersist, setRequestingPersist] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResults, setTestResults] = useState<SelfTestCheck[] | null>(null);
 
   const loadDiagnostics = async () => {
     const [
@@ -140,6 +149,78 @@ export function DiagnosticsPanel({
     } finally {
       setRequestingPersist(false);
     }
+  };
+
+  const handleRunSelfTest = async () => {
+    setTesting(true);
+    const checks: SelfTestCheck[] = [];
+    const probeKey = '__selftest__';
+    const probeVal = `probe:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+
+    try {
+      await kapiDb.drafts.put({ key: probeKey, value: probeVal, updatedAt: Date.now() });
+      const readBack = await kapiDb.drafts.get(probeKey);
+      const matched = readBack?.value === probeVal;
+      checks.push({
+        id: 'dexie',
+        label: 'Dexie r/w (__selftest__)',
+        ok: matched,
+        detail: matched ? 'OK — zapis, odczyt i usunięcie' : 'BŁĄD — niezgodność odczytu',
+      });
+    } catch (err) {
+      checks.push({
+        id: 'dexie',
+        label: 'Dexie r/w (__selftest__)',
+        ok: false,
+        detail: isQuotaExceededError(err) ? QUOTA_EXCEEDED_MESSAGE_PL : 'BŁĄD zapisu w IndexedDB',
+      });
+    } finally {
+      await kapiDb.drafts.delete(probeKey).catch(() => undefined);
+    }
+
+    checks.push({
+      id: 'sync',
+      label: 'Kolejka synchronizacji',
+      ok: deadLetterCount === 0,
+      detail: deadLetterCount > 0 ? `DEAD_LETTER: ${deadLetterCount}` : `OK (oczekujące: ${pendingOutboxCount})`,
+    });
+
+    try {
+      const persisted =
+        typeof navigator !== 'undefined' && typeof navigator.storage?.persisted === 'function'
+          ? await navigator.storage.persisted()
+          : null;
+      checks.push({
+        id: 'persist',
+        label: 'Trwała pamięć (persisted)',
+        ok: persisted === true,
+        detail: persisted === true ? 'Tak' : persisted === false ? 'Nie (ryzyko czyszczenia)' : 'Nieobsługiwane',
+      });
+    } catch {
+      checks.push({ id: 'persist', label: 'Trwała pamięć (persisted)', ok: false, detail: 'BŁĄD odczytu' });
+    }
+
+    let swOk = false;
+    let swDetail = 'Niedostępny';
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+      swOk = Boolean(reg?.active);
+      swDetail = reg?.active ? 'Aktywny' : reg ? 'Instalowanie' : 'Nie zarejestrowano';
+    }
+    checks.push({ id: 'sw', label: 'Service Worker (PWA)', ok: swOk, detail: swDetail });
+
+    checks.push({
+      id: 'zebra',
+      label: 'Mostek Zebra LAN',
+      ok: zebraOnline,
+      detail: zebraOnline ? `Online (kolejka: ${zebraQueuedCount})` : `Offline (kolejka: ${zebraQueuedCount})`,
+    });
+
+    setTestResults(checks);
+    setTesting(false);
+    await loadDiagnostics();
+    const okCount = checks.filter((c) => c.ok).length;
+    onToast(`Test systemu zakończony: ${okCount}/${checks.length} OK.`, okCount === checks.length ? 'info' : 'warning');
   };
 
   const secureCtx = typeof window !== 'undefined' ? window.isSecureContext : false;
@@ -260,6 +341,46 @@ export function DiagnosticsPanel({
           HTTPS i CSP blokują http:// LAN (Mixed Content) — na produkcji używaj mostka HTTPS lub
           eksportu .zpl.
         </p>
+      </section>
+
+      {/* Test systemu */}
+      <section className="rounded-2xl bg-[#141920] border border-[#26303D] p-3.5 space-y-2.5">
+        <div className="flex items-center gap-2 text-[13px] font-semibold text-[#E3E8EF]">
+          <Activity className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+          <span>Test systemu (sonda lokalna)</span>
+        </div>
+        <button
+          type="button"
+          disabled={testing}
+          onClick={() => void handleRunSelfTest()}
+          className="w-full min-h-[42px] px-3 rounded-xl bg-[#1B222C] border border-[#6B9EC8]/60 hover:border-[#6B9EC8] text-[12px] font-semibold text-[#E3E8EF] disabled:opacity-50"
+        >
+          {testing ? 'Uruchamianie testu...' : 'Uruchom test systemu'}
+        </button>
+        {testResults && (
+          <ul className="space-y-1.5" aria-label="Wyniki testu systemu">
+            {testResults.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-center justify-between gap-2 rounded-lg bg-[#0F1318] border border-[#26303D] px-2.5 py-2 text-[11px]"
+              >
+                <div className="min-w-0">
+                  <div className="text-[#E3E8EF] font-semibold">{item.label}</div>
+                  <div className="text-[#8896AA] truncate">{item.detail}</div>
+                </div>
+                <span
+                  className={`shrink-0 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold border ${
+                    item.ok
+                      ? 'text-[#3BB273] border-[#3BB273]/40 bg-[#3BB273]/10'
+                      : 'text-[#E06C6C] border-[#E06C6C]/40 bg-[#E06C6C]/10'
+                  }`}
+                >
+                  {item.ok ? 'OK' : 'BŁĄD'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );

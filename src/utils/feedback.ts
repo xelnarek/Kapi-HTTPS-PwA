@@ -22,6 +22,13 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
+export async function resumeAudioContext(): Promise<void> {
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    await ctx.resume().catch(() => undefined);
+  }
+}
+
 export function isTtsMuted(): boolean {
   try {
     if (loadDevicePrefs().audioMode === 'MUTED') return true;
@@ -104,7 +111,8 @@ export function triggerVibration(kind: FeedbackKind): void {
 }
 
 export function speakPolish(text: string, forceMute?: boolean): void {
-  const mode = loadDevicePrefs().audioMode;
+  const prefs = loadDevicePrefs();
+  const mode = prefs.audioMode;
   if (forceMute ?? (isTtsMuted() || mode === 'OFFLINE' || mode === 'MUTED')) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
@@ -112,9 +120,9 @@ export function speakPolish(text: string, forceMute?: boolean): void {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'pl-PL';
     utterance.rate = 1.05;
-    const plVoice = window.speechSynthesis
-      .getVoices()
-      .find((v) => v.lang.toLowerCase().startsWith('pl'));
+    const voices = window.speechSynthesis.getVoices();
+    const customVoice = prefs.selectedVoiceURI ? voices.find((v) => v.voiceURI === prefs.selectedVoiceURI) : undefined;
+    const plVoice = customVoice || voices.find((v) => v.lang.toLowerCase().startsWith('pl'));
     if (plVoice) {
       utterance.voice = plVoice;
     }

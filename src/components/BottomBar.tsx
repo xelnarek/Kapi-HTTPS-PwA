@@ -11,6 +11,7 @@ import {
   Truck,
 } from 'lucide-react';
 import type { Department, GlobalTab, PaczkiTab } from '../types/auth';
+import { useVisualViewport } from '../hooks/useVisualViewport';
 
 interface NavItem<T extends string> {
   id: T;
@@ -49,7 +50,12 @@ export function BottomBar({
   onSelectPaczkiTab,
   onSelectGlobalTab,
 }: BottomBarProps) {
+  const { isKeyboardOpen } = useVisualViewport();
   const isPaczki = department === 'PACZKI';
+
+  if (isKeyboardOpen) {
+    return null;
+  }
 
   return (
     <nav

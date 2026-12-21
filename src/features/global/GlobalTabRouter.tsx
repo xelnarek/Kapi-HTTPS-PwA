@@ -55,6 +55,7 @@ interface GlobalTabRouterProps {
   onChangeScope: (next: GateScopeFilter) => void;
   onSelectTab: (tab: GlobalTab) => void;
   onPrintUnit: (target: ZebraDraftTarget) => void;
+  onOpenShiftHandover?: () => void;
   onToast: (msg: string, tone?: 'info' | 'warning' | 'danger') => void;
   teamProps: {
     deadLetterCount: number;
@@ -92,6 +93,7 @@ export function GlobalTabRouter(props: GlobalTabRouterProps) {
           setPendingDeliveryId(deliveryId);
           props.onSelectTab('DOSTAWY');
         }}
+        onOpenShiftHandover={props.onOpenShiftHandover}
       />
     );
   }

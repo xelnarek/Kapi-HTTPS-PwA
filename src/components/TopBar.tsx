@@ -10,6 +10,8 @@ import {
   AlertTriangle,
   Download,
   ScanBarcode,
+  FileSpreadsheet,
+  Sliders,
 } from 'lucide-react';
 import type { ConnectionState } from '../types/sync';
 import type { Department } from '../types/auth';
@@ -34,6 +36,8 @@ interface TopBarProps {
   hasPlVoice: boolean;
   onToggleTts: () => void;
   onToggleHid?: () => void;
+  onOpenVoiceSettings?: () => void;
+  onOpenShiftHandover?: () => void;
   onOpenZebra: () => void;
   onSwitchDepartment: () => void;
   onOpenDeadLetters: () => void;
@@ -55,6 +59,8 @@ export function TopBar({
   hasPlVoice,
   onToggleTts,
   onToggleHid,
+  onOpenVoiceSettings,
+  onOpenShiftHandover,
   onOpenZebra,
   onSwitchDepartment,
   onOpenDeadLetters,
@@ -248,6 +254,34 @@ export function TopBar({
                       Przejdź na {department === 'PACZKI' ? 'Global' : 'Paczki'}
                     </span>
                   </button>
+
+                  {onOpenShiftHandover && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenShiftHandover();
+                        setMenuOpen(false);
+                      }}
+                      className="w-full min-h-[44px] px-3.5 flex items-center gap-3 text-left text-[13px] text-[#E3E8EF] hover:bg-[#232C38]"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+                      <span>Raport zmiany</span>
+                    </button>
+                  )}
+
+                  {onOpenVoiceSettings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenVoiceSettings();
+                        setMenuOpen(false);
+                      }}
+                      className="w-full min-h-[44px] px-3.5 flex items-center gap-3 text-left text-[13px] text-[#E3E8EF] hover:bg-[#232C38]"
+                    >
+                      <Sliders className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+                      <span>Ustawienia głosu (TTS)</span>
+                    </button>
+                  )}
 
                   {deadLetterCount > 0 && (
                     <button

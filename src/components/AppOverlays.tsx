@@ -11,6 +11,16 @@ import { syncEngine } from '../sync/syncEngine';
 import type { PrinterBridgeStatus, ShiftOperator } from '../types/auth';
 import type { SyncConflictRecord, SyncOutboxItem } from '../types/sync';
 
+import { GlobalOverlays } from './GlobalOverlays';
+import type {
+  GateDelivery,
+  GateDispatch,
+  GateDriver,
+  GateUnit,
+} from '../types/gate';
+import type { AtypicalRecord, PackageRecord } from '../types/packages';
+import type { LocalPhotoRecord } from '../types/t1AndBuffer';
+
 interface AppOverlaysProps {
   zebraOpen: boolean;
   setZebraOpen: (open: boolean) => void;
@@ -18,6 +28,19 @@ interface AppOverlaysProps {
   setPinDialogOpen: (open: boolean) => void;
   deadLettersOpen: boolean;
   setDeadLettersOpen: (open: boolean) => void;
+  shiftHandoverOpen?: boolean;
+  setShiftHandoverOpen?: (open: boolean) => void;
+  voiceSettingsOpen?: boolean;
+  setVoiceSettingsOpen?: (open: boolean) => void;
+  packages?: readonly PackageRecord[];
+  atypicalRecords?: readonly AtypicalRecord[];
+  deliveries?: readonly GateDelivery[];
+  units?: readonly GateUnit[];
+  dispatches?: readonly GateDispatch[];
+  drivers?: readonly GateDriver[];
+  localPhotos?: readonly LocalPhotoRecord[];
+  pendingOutboxCount?: number;
+  deadLetterCount?: number;
   activeOperator: ShiftOperator;
   operators: ShiftOperator[];
   activeOperatorId: string;
@@ -44,6 +67,19 @@ export function AppOverlays({
   setPinDialogOpen,
   deadLettersOpen,
   setDeadLettersOpen,
+  shiftHandoverOpen = false,
+  setShiftHandoverOpen,
+  voiceSettingsOpen = false,
+  setVoiceSettingsOpen,
+  packages = [],
+  atypicalRecords = [],
+  deliveries = [],
+  units = [],
+  dispatches = [],
+  drivers = [],
+  localPhotos = [],
+  pendingOutboxCount = 0,
+  deadLetterCount = 0,
   activeOperator,
   operators,
   activeOperatorId,
@@ -137,6 +173,22 @@ export function AppOverlays({
             );
           });
         }}
+      />
+      <GlobalOverlays
+        shiftHandoverOpen={shiftHandoverOpen}
+        onCloseShiftHandover={() => setShiftHandoverOpen?.(false)}
+        voiceSettingsOpen={voiceSettingsOpen}
+        onCloseVoiceSettings={() => setVoiceSettingsOpen?.(false)}
+        packages={packages}
+        atypicalRecords={atypicalRecords}
+        deliveries={deliveries}
+        units={units}
+        dispatches={dispatches}
+        drivers={drivers}
+        localPhotos={localPhotos}
+        pendingOutboxCount={pendingOutboxCount}
+        deadLetterCount={deadLetterCount}
+        onToast={onNotifyByTone}
       />
       <ToastBanner toast={toast} onDismiss={onDismissToast} />
     </>

@@ -195,6 +195,7 @@ export function TeamRolesPanel({
         <div className="space-y-2.5">
           {members.map((m) => {
             const isSelf = m.uid === actorUid;
+            const effectiveRole = repoMode === 'MOCK' && isSelf ? userRole : m.role;
             return (
               <article
                 key={m.uid}
@@ -213,8 +214,8 @@ export function TeamRolesPanel({
                         {m.displayName} {isSelf ? '(Ty)' : ''}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${ROLE_BADGE[m.role]}`}>
-                          {getRoleLabel(m.role)}
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${ROLE_BADGE[effectiveRole]}`}>
+                          {getRoleLabel(effectiveRole)}
                         </span>
                         <span
                           className={`text-[11px] font-semibold ${m.enabled ? 'text-[#3BB273]' : 'text-[#E06C6C]'}`}
@@ -230,7 +231,7 @@ export function TeamRolesPanel({
                   <div className="flex flex-wrap gap-2 pt-0.5">
                     <select
                       aria-label={`Rola dla ${m.displayName}`}
-                      value={m.role}
+                      value={effectiveRole}
                       disabled={isSelf}
                       onChange={(e) => requestUpdate(m, e.target.value as UserRole, m.enabled)}
                       className="min-h-[40px] px-2.5 rounded-lg bg-[#0F1318] border border-[#26303D] focus:border-[#6B9EC8] text-[12px] text-[#E3E8EF] disabled:opacity-50"

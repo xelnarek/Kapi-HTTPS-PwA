@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CopyCheck,
   DoorOpen,
+  FileSpreadsheet,
   Flame,
   LayoutGrid,
   PackagePlus,
@@ -55,6 +56,7 @@ interface GlobalDashboardTabProps {
   onChangeScope: (scope: GateScopeFilter) => void;
   onNavigate: (tab: GlobalTab) => void;
   onOpenDelivery: (deliveryId: string) => void;
+  onOpenShiftHandover?: () => void;
 }
 
 export function GlobalDashboardTab({
@@ -68,6 +70,7 @@ export function GlobalDashboardTab({
   onChangeScope,
   onNavigate,
   onOpenDelivery,
+  onOpenShiftHandover,
 }: GlobalDashboardTabProps) {
   const visibleTiles = MODULE_TILES.filter((t) =>
     scope === 'WSZYSTKO' ? true : t.scope === 'OBA' || t.scope === scope,
@@ -124,22 +127,34 @@ export function GlobalDashboardTab({
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('KARTOTEKA')}
-          className="min-h-[44px] px-3.5 rounded-xl bg-[#141920] border border-[#26303D] hover:border-[#6B9EC8] flex items-center justify-between sm:justify-start gap-2 text-[13px] font-semibold text-[#E3E8EF] transition-colors whitespace-nowrap"
-        >
-          <span className="flex items-center gap-2">
-            <Camera className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
-            <span>Kartoteka</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="font-mono text-[12px] tabular-nums text-[#6B9EC8] bg-[#6B9EC81F] px-1.5 py-0.5 rounded-md">
-              {summary.photoCount}
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenShiftHandover && (
+            <button
+              type="button"
+              onClick={onOpenShiftHandover}
+              className="min-h-[44px] px-3.5 rounded-xl bg-[#141920] border border-[#6B9EC8]/55 hover:border-[#6B9EC8] flex items-center gap-2 text-[13px] font-semibold text-[#E3E8EF] transition-colors whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+              <span>Raport zmiany</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onNavigate('KARTOTEKA')}
+            className="min-h-[44px] flex-1 sm:flex-initial px-3.5 rounded-xl bg-[#141920] border border-[#26303D] hover:border-[#6B9EC8] flex items-center justify-between sm:justify-start gap-2 text-[13px] font-semibold text-[#E3E8EF] transition-colors whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2">
+              <Camera className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+              <span>Kartoteka</span>
             </span>
-            <ChevronRight className="w-4 h-4 text-[#8896AA]" aria-hidden="true" />
-          </span>
-        </button>
+            <span className="flex items-center gap-1.5">
+              <span className="font-mono text-[12px] tabular-nums text-[#6B9EC8] bg-[#6B9EC81F] px-1.5 py-0.5 rounded-md">
+                {summary.photoCount}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#8896AA]" aria-hidden="true" />
+            </span>
+          </button>
+        </div>
       </div>
 
       <AlertSummaryStrip summary={summary} />

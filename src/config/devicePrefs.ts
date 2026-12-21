@@ -8,6 +8,10 @@ export interface DevicePrefs {
   cameraMode: CameraScanMode;
   hidEnabled: boolean;
   audioMode: AudioMode;
+  selectedVoiceURI?: string;
+  speakSector: boolean;
+  speakCarrier: boolean;
+  speakWarnings: boolean;
 }
 
 export const DEVICE_PREFS_STORAGE_KEY = 'kapi_device_prefs_v1';
@@ -18,6 +22,10 @@ export const DEFAULT_DEVICE_PREFS: DevicePrefs = {
   cameraMode: 'continuous',
   hidEnabled: false,
   audioMode: 'AUTO',
+  selectedVoiceURI: '',
+  speakSector: true,
+  speakCarrier: true,
+  speakWarnings: true,
 };
 
 type PrefsListener = (prefs: DevicePrefs) => void;
@@ -38,6 +46,10 @@ export function sanitizeDevicePrefs(raw: unknown): DevicePrefs {
   const cameraMode: CameraScanMode = obj.cameraMode === 'single' ? 'single' : 'continuous';
   const audioMode: AudioMode =
     obj.audioMode === 'OFFLINE' || obj.audioMode === 'MUTED' ? obj.audioMode : 'AUTO';
+  const selectedVoiceURI = typeof obj.selectedVoiceURI === 'string' ? obj.selectedVoiceURI : '';
+  const speakSector = typeof obj.speakSector === 'boolean' ? obj.speakSector : true;
+  const speakCarrier = typeof obj.speakCarrier === 'boolean' ? obj.speakCarrier : true;
+  const speakWarnings = typeof obj.speakWarnings === 'boolean' ? obj.speakWarnings : true;
 
   return {
     scannerCooldownSec: clampScannerCooldownSec(obj.scannerCooldownSec),
@@ -45,6 +57,10 @@ export function sanitizeDevicePrefs(raw: unknown): DevicePrefs {
     cameraMode,
     hidEnabled: typeof obj.hidEnabled === 'boolean' ? obj.hidEnabled : DEFAULT_DEVICE_PREFS.hidEnabled,
     audioMode,
+    selectedVoiceURI,
+    speakSector,
+    speakCarrier,
+    speakWarnings,
   };
 }
 

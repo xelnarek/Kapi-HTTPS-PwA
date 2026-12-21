@@ -26,6 +26,8 @@ interface AppShellProps {
   onSelectGlobalTab: (tab: GlobalTab) => void;
   onToggleTts: () => void;
   onToggleHid?: () => void;
+  onOpenVoiceSettings?: () => void;
+  onOpenShiftHandover?: () => void;
   onOpenZebra: () => void;
   onSwitchDepartment: () => void;
   onOpenDeadLetters: () => void;
@@ -55,6 +57,8 @@ export function AppShell({
   onSelectGlobalTab,
   onToggleTts,
   onToggleHid,
+  onOpenVoiceSettings,
+  onOpenShiftHandover,
   onOpenZebra,
   onSwitchDepartment,
   onOpenDeadLetters,
@@ -79,6 +83,8 @@ export function AppShell({
         hasPlVoice={hasPlVoice}
         onToggleTts={onToggleTts}
         onToggleHid={onToggleHid}
+        onOpenVoiceSettings={onOpenVoiceSettings}
+        onOpenShiftHandover={onOpenShiftHandover}
         onOpenZebra={onOpenZebra}
         onSwitchDepartment={onSwitchDepartment}
         onOpenDeadLetters={onOpenDeadLetters}

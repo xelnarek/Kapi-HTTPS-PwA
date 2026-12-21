@@ -87,3 +87,12 @@ firebase deploy --only firestore:rules,firestore:indexes,storage,hosting
 ```
 - **Mostek Zebra LAN (`http://`):** Hosting produkcyjny działa po HTTPS i celowo nie dodaje `http://*` do `Content-Security-Policy`. Przeglądarki blokują Mixed Content (`https://` → `http://192.168.x.x`). W produkcji używaj mostka po HTTPS (lokalny CA / tunel) lub trybu pobierania plików `.zpl` / podglądu etykiet.
 - **Ikony PNG PWA:** Pliki `public/apple-touch-icon.png` (180×180), `public/pwa-192.png` (192×192), `public/pwa-512.png` (512×512) i `public/pwa-maskable-512.png` (512×512, bezpieczny margines ~80% na tle `#0B0E12`) są już dołączone do repozytorium.
+
+## 8. Szablony Cloud Functions i migracja z v10 Android
+- **Szablony backendowe (dokumentacja):** katalog `docs/functions-templates/` zawiera `index.ts` (`cleanupDeletedPhoto`, `setUserRoleAndClaims`, `ocrLabelProxy`), osobny `tsconfig.json`, `package.json.example` oraz architekturę workera `imapBookingIngest.md`.
+- **Testy emulatora reguł:** katalog `tests/rules/` zawiera gotowe testy (`firestore.rules.test.mjs`, `storage.rules.test.mjs`) oraz instrukcję uruchomienia w `tests/rules/README.md`.
+- **Migracja z v10 Android:**
+  1. Wyeksportuj kopię JSON ze starszej wersji aplikacji (tylko `packages` i `atypical_records` — bez haseł, tokenów i kolejki sync).
+  2. W nowej wersji wejdź w **RAPORT → Import JSON**, sprawdź podgląd nowych i duplikatów (tryb domyślny: *Scal*).
+  3. Dla obecności multi-device / Dual App każdy profil przeglądarki generuje własny `installationId`, zapisując osobny dokument `active_users/{uid}__{installationId}` (wylogowanie usuwa wyłącznie bieżące urządzenie).
+  4. Stare nazwy ramp `R1..R6` są automatycznie normalizowane do kanonicznych `R-01..R-06`.

@@ -212,7 +212,7 @@ export function InventoryTab(props: InventoryTabProps) {
 
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl bg-[#141920] border border-[#26303D] p-2.5">
-            <div className="text-[11px] text-[#8896AA]">Na stanie / Waga</div>
+            <div className="text-[11px] text-[#8896AA]">Dostępne / Waga akt.</div>
             <div className="text-[15px] font-bold text-[#E3E8EF] tabular-nums">
               {summary.inStock} · {WarehouseFormatters.formatWeightOrDash(totalWeight)}
             </div>

@@ -46,6 +46,7 @@ interface PaczkiTabRouterProps {
   onBatchUpsertAtypical: (items: AtypicalUpsertInput[]) => Promise<void>;
   onDeleteAtypical: (id: string) => Promise<void>;
   onOpenDeadLetters: () => void;
+  onOpenShiftHandover?: () => void;
   onNotify: (kind: ToastMessage['kind'], text: string) => void;
 }
 
@@ -69,6 +70,7 @@ export function PaczkiTabRouter({
   onBatchUpsertAtypical,
   onDeleteAtypical,
   onOpenDeadLetters,
+  onOpenShiftHandover,
   onNotify,
 }: PaczkiTabRouterProps) {
   if (activeTab === 'SKANUJ') {
@@ -133,6 +135,7 @@ export function PaczkiTabRouter({
       onImportPackages={onBatchUpsertPackages}
       onImportAtypical={onBatchUpsertAtypical}
       onOpenDeadLetters={onOpenDeadLetters}
+      onOpenShiftHandover={onOpenShiftHandover}
       onNotify={onNotify}
     />
   );

@@ -101,6 +101,10 @@ test('DevicePrefs: clamp cooldown 1..5 oraz walidacja rozdzielczości i trybu', 
     cameraMode: 'single',
     hidEnabled: true,
     audioMode: 'OFFLINE',
+    selectedVoiceURI: '',
+    speakSector: true,
+    speakCarrier: true,
+    speakWarnings: true,
   });
 });
 

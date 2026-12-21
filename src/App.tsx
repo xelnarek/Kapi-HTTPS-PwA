@@ -77,6 +77,8 @@ export default function App() {
   const [zebraOpen, setZebraOpen] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [deadLettersOpen, setDeadLettersOpen] = useState(false);
+  const [shiftHandoverOpen, setShiftHandoverOpen] = useState(false);
+  const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
   const [hidEnabled, setHidEnabled] = useState(() => loadDevicePrefs().hidEnabled);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -266,11 +268,10 @@ export default function App() {
         onSelectGlobalTab={setGlobalTab}
         onToggleTts={pwa.toggleTts}
         onToggleHid={handleToggleHid}
+        onOpenVoiceSettings={() => setVoiceSettingsOpen(true)}
+        onOpenShiftHandover={() => setShiftHandoverOpen(true)}
         onOpenZebra={() => setZebraOpen(true)}
-        onSwitchDepartment={() => {
-          setDepartment((d) => (d === 'PACZKI' ? 'GLOBAL' : 'PACZKI'));
-          setZebraOpen(false);
-        }}
+        onSwitchDepartment={() => { setDepartment((d) => (d === 'PACZKI' ? 'GLOBAL' : 'PACZKI')); setZebraOpen(false); }}
         onOpenDeadLetters={() => setDeadLettersOpen(true)}
         onApplySwUpdate={pwa.applyOrCheckUpdate}
         onLogout={() => void auth.logout()}
@@ -292,19 +293,12 @@ export default function App() {
               onDeletePackages={pkgHandlers.handleDeletePackages}
               onOpenZebra={zebra.openForTarget}
               onClearAll={pkgHandlers.handleClearAll}
-              onBatchUpsertPackages={async (items) => {
-                await repo.batchUpsertPackages(items);
-              }}
-              onUpsertAtypical={async (input) => {
-                await repo.upsertAtypicalRecord(input);
-              }}
-              onBatchUpsertAtypical={async (items) => {
-                await repo.batchUpsertAtypicalRecords(items);
-              }}
-              onDeleteAtypical={async (id) => {
-                await repo.deleteAtypicalRecord(id, currentUser.uid, activeOperator.name);
-              }}
+              onBatchUpsertPackages={async (items) => { await repo.batchUpsertPackages(items); }}
+              onUpsertAtypical={async (input) => { await repo.upsertAtypicalRecord(input); }}
+              onBatchUpsertAtypical={async (items) => { await repo.batchUpsertAtypicalRecords(items); }}
+              onDeleteAtypical={async (id) => { await repo.deleteAtypicalRecord(id, currentUser.uid, activeOperator.name); }}
               onOpenDeadLetters={() => setDeadLettersOpen(true)}
+              onOpenShiftHandover={() => setShiftHandoverOpen(true)}
               onNotify={notify}
             />
           ) : (
@@ -331,6 +325,7 @@ export default function App() {
             onChangeScope={setGlobalScope}
             onSelectTab={setGlobalTab}
             onPrintUnit={zebra.openForTarget}
+            onOpenShiftHandover={() => setShiftHandoverOpen(true)}
             onToast={notifyByTone}
             teamProps={{
               deadLetterCount: syncSnap.deadLetterCount,
@@ -354,6 +349,19 @@ export default function App() {
         setPinDialogOpen={setPinDialogOpen}
         deadLettersOpen={deadLettersOpen}
         setDeadLettersOpen={setDeadLettersOpen}
+        shiftHandoverOpen={shiftHandoverOpen}
+        setShiftHandoverOpen={setShiftHandoverOpen}
+        voiceSettingsOpen={voiceSettingsOpen}
+        setVoiceSettingsOpen={setVoiceSettingsOpen}
+        packages={packages}
+        atypicalRecords={atypicalRecords}
+        deliveries={deliveries}
+        units={units}
+        dispatches={dispatches}
+        drivers={drivers}
+        localPhotos={localPhotos}
+        pendingOutboxCount={syncSnap.pendingCount}
+        deadLetterCount={syncSnap.deadLetterCount}
         activeOperator={activeOperator}
         operators={operators}
         activeOperatorId={activeOperatorId}

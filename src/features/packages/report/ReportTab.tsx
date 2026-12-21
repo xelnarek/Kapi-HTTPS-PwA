@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Download, FileJson, Printer, Upload } from 'lucide-react';
+import { AlertTriangle, Download, FileJson, FileSpreadsheet, Printer, Upload } from 'lucide-react';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import type { ToastMessage } from '../../../components/ToastBanner';
 import type { AtypicalUpsertInput, PackageUpsertInput } from '../../../services/repository';
@@ -36,6 +36,7 @@ interface ReportTabProps {
   onImportPackages: (items: PackageUpsertInput[]) => Promise<void>;
   onImportAtypical: (items: AtypicalUpsertInput[]) => Promise<void>;
   onOpenDeadLetters: () => void;
+  onOpenShiftHandover?: () => void;
   onNotify: (kind: ToastMessage['kind'], text: string) => void;
 }
 
@@ -55,6 +56,7 @@ export function ReportTab({
   onImportPackages,
   onImportAtypical,
   onOpenDeadLetters,
+  onOpenShiftHandover,
   onNotify,
 }: ReportTabProps) {
   const [dateRange, setDateRange] = useState<ReportDateRange>('7D');
@@ -132,24 +134,14 @@ export function ReportTab({
       : backupPreview.newAtypical;
 
     setBackupPreview(null);
-
     if (pkgsToWrite.length > 0) {
       await onImportPackages(
         pkgsToWrite.map((p) => ({
           id: importMode === 'UPDATE' ? undefined : p.id,
-          awb: p.awb,
-          carrier: p.carrier,
-          sector: p.sector,
-          status: p.status,
-          colliTotal: p.colliTotal,
-          colliScanned: p.colliScanned,
-          weightKg: p.weightKg,
-          isMulti: p.isMulti,
-          notes: p.notes,
-          isDemoOrTest: p.isDemoOrTest,
-          createdByUid: uid,
-          updatedByUid: uid,
-          operatorName,
+          awb: p.awb, carrier: p.carrier, sector: p.sector, status: p.status,
+          colliTotal: p.colliTotal, colliScanned: p.colliScanned, weightKg: p.weightKg,
+          isMulti: p.isMulti, notes: p.notes, isDemoOrTest: p.isDemoOrTest,
+          createdByUid: uid, updatedByUid: uid, operatorName,
         })),
       );
     }
@@ -157,20 +149,10 @@ export function ReportTab({
       await onImportAtypical(
         t1ToWrite.map((r) => ({
           id: importMode === 'UPDATE' ? undefined : r.id,
-          mrn: r.mrn,
-          awb: r.awb,
-          sender: r.sender,
-          consignee: r.consignee,
-          status: r.status,
-          deadlineAt: r.deadlineAt,
-          colliTotal: r.colliTotal,
-          weightKg: r.weightKg,
-          notes: r.notes,
-          hasLocalPhoto: false,
-          localPhotoId: null,
-          isDemoOrTest: r.isDemoOrTest,
-          updatedByUid: uid,
-          operatorName,
+          mrn: r.mrn, awb: r.awb, sender: r.sender, consignee: r.consignee,
+          status: r.status, deadlineAt: r.deadlineAt, colliTotal: r.colliTotal,
+          weightKg: r.weightKg, notes: r.notes, hasLocalPhoto: false, localPhotoId: null,
+          isDemoOrTest: r.isDemoOrTest, updatedByUid: uid, operatorName,
         })),
       );
     }
@@ -297,6 +279,16 @@ export function ReportTab({
               Import JSON
             </button>
           </div>
+          {onOpenShiftHandover && (
+            <button
+              type="button"
+              onClick={onOpenShiftHandover}
+              className="w-full min-h-[42px] px-3 rounded-xl bg-[#1B222C] border border-[#6B9EC8]/60 hover:border-[#6B9EC8] text-[12px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-2"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+              Raport przekazania zmiany
+            </button>
+          )}
           <input
             ref={jsonInputRef}
             type="file"

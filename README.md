@@ -23,8 +23,10 @@ Offline-first HTTPS PWA do obsługi dwóch działów magazynowych: **Paczki (w t
 - `src/sync/` — silnik kolejki offline (`SyncEngine`), konflikty `serverUpdatedAt`, bufor sierot.
 - `src/services/` — adaptery `MockAdapter`/`FirebaseAdapter`, helpery Gate/T1/Zebra/zdjęć.
 - `src/features/` — ekrany działów `auth`, `packages`, `global`, `zebra`.
-- `src/components/` — wspólna powłoka (`AppShell`, `TopBar`, `BottomBar`, `ErrorBoundary`, `ConflictDialog`, `DeadLetterDialog`).
-- `docs/FIREBASE_SETUP.md` — lista kroków dla środowiska produkcyjnego i emulatora reguł.
+- `src/components/` — wspólna powłoka (`AppShell`, `TopBar`, `BottomBar`, `ErrorBoundary`, `ConflictDialog`, `DeadLetterDialog`, `GlobalOverlays`, `VoiceSettingsModal`).
+- `tests/rules/` — odizolowane testy reguł Firestore i Storage dla Firebase Emulator Suite.
+- `docs/FIREBASE_SETUP.md` — lista kroków dla środowiska produkcyjnego, emulatora reguł i migracji z v10 Android.
+- `docs/functions-templates/` — szablony Cloud Functions (`cleanupDeletedPhoto`, `setUserRoleAndClaims`, `ocrLabelProxy`) oraz specyfikacja workera `imapBookingIngest.md` (tylko dokumentacja).
 
 ## Backup na GitHub
 Repozytorium ma skonfigurowany `.gitignore` (pomija `.env*` poza `.env.example`, `dist/`, `node_modules/`, `.firebase/` oraz artefakty testowe). Przed wypchnięciem zmian uruchom `npm run verify`.

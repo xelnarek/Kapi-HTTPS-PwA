@@ -4,6 +4,7 @@ import { GATE_RAMPS, normalizeRampName } from '../../../config/gateRamps';
 import { checkRampSlotCollision, computeSlaStatus, type SlotInterval } from '../../../services/gateSlaRules';
 import type { GateDelivery, GateDispatch, GateDriver } from '../../../types/gate';
 import { WarehouseFormatters } from '../../../utils/formatters';
+import { GATE_DISPATCH_STATUS_LABELS } from '../gateLabels';
 
 interface InventoryRampScheduleViewProps {
   deliveries: readonly GateDelivery[];
@@ -67,7 +68,9 @@ export function InventoryRampScheduleView({
                   <Truck className="w-3.5 h-3.5 text-[#6B9EC8]" aria-hidden="true" />
                   {disp.truckPlate} · {disp.carrierName}
                 </span>
-                <span className="text-[#D6983A] font-semibold">{disp.status}</span>
+                <span className="text-[#D6983A] font-semibold">
+                  {GATE_DISPATCH_STATUS_LABELS[disp.status] ?? disp.status}
+                </span>
               </div>
             ))}
 

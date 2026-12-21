@@ -168,21 +168,44 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // active_users: tylko własny dokument, bez emaila i telefonu.
-    match /active_users/{uid} {
+    // active_users: dokument {uid}__{installationId}, multi-device / Dual App, bez emaila i telefonu.
+    match /active_users/{docId} {
       allow read: if isAuthorized();
-      allow create, update: if isAuthorized()
-        && request.auth.uid == uid
+      allow create: if isAuthorized()
+        && request.resource.data.ownerUid == request.auth.uid
+        && docId == request.auth.uid + '__' + request.resource.data.installationId
         && request.resource.data.keys().hasOnly([
-          'uid',
-          'displayName',
-          'department',
-          'lastSeenAt',
+          'ownerUid',
+          'installationId',
+          'role',
+          'initials',
+          'deviceLabel',
+          'lastActiveAt',
+          'createdAt',
+          'updatedAt',
           'updatedByUid',
           'serverUpdatedAt',
         ])
+        && isValidRole(request.resource.data.role)
         && hasValidAuditFields();
-      allow delete: if isAuthorized() && request.auth.uid == uid;
+      allow update: if isAuthorized()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'ownerUid',
+          'installationId',
+          'role',
+          'initials',
+          'deviceLabel',
+          'lastActiveAt',
+          'createdAt',
+          'updatedAt',
+          'updatedByUid',
+          'serverUpdatedAt',
+        ])
+        && isValidRole(request.resource.data.role)
+        && hasValidAuditFields();
+      allow delete: if isAuthorized() && resource.data.ownerUid == request.auth.uid;
     }
 
     match /packages/{packageId} {
