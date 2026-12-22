@@ -67,7 +67,8 @@ export default defineConfig(() => {
       {
         name: 'sync-tesseract-and-assets',
         buildStart(): void {
-          const publicDir = path.resolve(__dirname, 'public/tesseract');
+          const rootDir = import.meta.dirname;
+          const publicDir = path.resolve(rootDir, 'public/tesseract');
           fs.mkdirSync(publicDir, { recursive: true });
           const pairs: Array<[string, string]> = [
             ['node_modules/tesseract.js/dist/worker.min.js', 'worker.min.js'],
@@ -78,7 +79,7 @@ export default defineConfig(() => {
             ['node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', 'eng.traineddata.gz'],
           ];
           for (const [srcRel, dstName] of pairs) {
-            const src = path.resolve(__dirname, srcRel);
+            const src = path.resolve(rootDir, srcRel);
             const dst = path.join(publicDir, dstName);
             if (!fs.existsSync(src)) continue;
             const srcStat = fs.statSync(src);
@@ -91,8 +92,9 @@ export default defineConfig(() => {
         },
         closeBundle(error?: Error): void {
           if (error) return;
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const rootDir = import.meta.dirname;
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
@@ -101,11 +103,17 @@ export default defineConfig(() => {
       },
     ],
     build: {
+      chunkSizeWarningLimit: 950,
       rollupOptions: {
         output: {
           manualChunks(id: string) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('/firebase/')) return 'vendor-firebase';
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react';
+            if (id.includes('/lucide-react/')) return 'vendor-lucide';
+            if (id.includes('/dexie/')) return 'vendor-dexie';
+            if (id.includes('/tesseract.js/')) return 'vendor-tesseract';
+            if (id.includes('/fflate/')) return 'vendor-fflate';
+            if (id.includes('/@firebase/') || id.includes('/firebase/')) return 'vendor-firebase';
             if (id.includes('/@zxing/')) return 'vendor-zxing';
             if (id.includes('/bwip-js/')) return 'vendor-bwip';
             if (id.includes('/chart.js/')) return 'vendor-chart';
@@ -121,7 +129,7 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

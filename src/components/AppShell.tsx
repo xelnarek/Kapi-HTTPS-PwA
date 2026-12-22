@@ -12,6 +12,7 @@ interface AppShellProps {
   paczkiTab: PaczkiTab;
   globalTab: GlobalTab;
   repoMode: 'MOCK' | 'FIREBASE';
+  statusLabelOverride?: string;
   connection: ConnectionState;
   pendingCount: number;
   deadLetterCount: number;
@@ -43,6 +44,7 @@ export function AppShell({
   paczkiTab,
   globalTab,
   repoMode,
+  statusLabelOverride,
   connection,
   pendingCount,
   deadLetterCount,
@@ -72,6 +74,7 @@ export function AppShell({
       <TopBar
         title={title}
         repoMode={repoMode}
+        statusLabelOverride={statusLabelOverride}
         connection={connection}
         pendingCount={pendingCount}
         deadLetterCount={deadLetterCount}

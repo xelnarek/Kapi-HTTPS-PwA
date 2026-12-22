@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ModuleStub } from '../../components/ModuleStub';
 import { DRAFT_KEYS } from '../../config/constants';
 import { getGlobalStub } from '../../config/moduleStubs';
@@ -24,13 +24,22 @@ import type { AtypicalRecord } from '../../types/packages';
 import type { ConnectionState } from '../../types/sync';
 import type { LocalPhotoRecord } from '../../types/t1AndBuffer';
 import type { ZebraDraftTarget } from '../zebra/useZebraState';
-import { DeliveriesTab } from './deliveries/DeliveriesTab';
-import { DispatchesTab } from './dispatches/DispatchesTab';
-import { GateTab } from './gate/GateTab';
 import { GlobalDashboardTab } from './GlobalDashboardTab';
-import { InventoryTab } from './inventory/InventoryTab';
-import { PhotosTab } from './photos/PhotosTab';
-import { TeamTab } from './team/TeamTab';
+
+const DeliveriesTab = lazy(() => import('./deliveries/DeliveriesTab').then((m) => ({ default: m.DeliveriesTab })));
+const DispatchesTab = lazy(() => import('./dispatches/DispatchesTab').then((m) => ({ default: m.DispatchesTab })));
+const GateTab = lazy(() => import('./gate/GateTab').then((m) => ({ default: m.GateTab })));
+const InventoryTab = lazy(() => import('./inventory/InventoryTab').then((m) => ({ default: m.InventoryTab })));
+const PhotosTab = lazy(() => import('./photos/PhotosTab').then((m) => ({ default: m.PhotosTab })));
+const TeamTab = lazy(() => import('./team/TeamTab').then((m) => ({ default: m.TeamTab })));
+
+function GlobalTabFallback() {
+  return (
+    <div className="rounded-2xl bg-[#141920] border border-[#26303D] p-6 text-center text-[13px] text-[#8896AA]">
+      Ładowanie modułu...
+    </div>
+  );
+}
 
 interface GlobalTabRouterProps {
   activeTab: GlobalTab;
@@ -58,6 +67,7 @@ interface GlobalTabRouterProps {
   onOpenShiftHandover?: () => void;
   onToast: (msg: string, tone?: 'info' | 'warning' | 'danger') => void;
   teamProps: {
+    authProvider?: 'LOCAL_PASS' | 'FIREBASE' | 'MOCK';
     deadLetterCount: number;
     zebraOnline: boolean;
     zebraQueuedCount: number;
@@ -83,6 +93,7 @@ export function GlobalTabRouter(props: GlobalTabRouterProps) {
         connection={props.connection}
         pendingCount={props.pendingCount}
         repoMode={props.repoMode}
+        authProvider={props.teamProps.authProvider}
         deliveries={props.deliveries}
         onChangeScope={(next) => {
           props.onChangeScope(next);
@@ -99,135 +110,148 @@ export function GlobalTabRouter(props: GlobalTabRouterProps) {
   }
   if (activeTab === 'DOSTAWY') {
     return (
-      <DeliveriesTab
-        deliveries={props.deliveries}
-        units={props.units}
-        dispatches={props.dispatches}
-        photos={props.photos}
-        localPhotos={props.localPhotos}
-        gateAudit={props.gateAudit}
-        mode={props.repoMode}
-        initialSelectedDeliveryId={pendingDeliveryId}
-        onClearInitialDelivery={() => setPendingDeliveryId(null)}
-        actorUid={actorUid}
-        userRole={userRole}
-        onRefresh={refreshGate}
-        onSaveDelivery={(input: GateDeliveryInput) => repo.saveGateDelivery({ ...input, userRole })}
-        onDeleteDelivery={(id) => repo.deleteGateDelivery(id, actorUid, userRole)}
-        onSaveUnits={(inputs: GateUnitInput[]) => repo.saveGateUnits(inputs)}
-        onDeleteUnit={(id) => repo.deleteGateUnit(id, actorUid, userRole)}
-        onApproveReport={(id, ref) => repo.approveDeliveryExportReport(id, ref, actorUid, userRole)}
-        onCloseForming={(id) => repo.closeDeliveryForming(id, actorUid)}
-        onLoadOlderDeliveries={async (after) => (await repo.loadOlderGateDeliveries?.(after))?.length ?? 0}
-        onPrintUnit={props.onPrintUnit}
-        onToast={props.onToast}
-      />
+      <Suspense fallback={<GlobalTabFallback />}>
+        <DeliveriesTab
+          deliveries={props.deliveries}
+          units={props.units}
+          dispatches={props.dispatches}
+          photos={props.photos}
+          localPhotos={props.localPhotos}
+          gateAudit={props.gateAudit}
+          mode={props.repoMode}
+          initialSelectedDeliveryId={pendingDeliveryId}
+          onClearInitialDelivery={() => setPendingDeliveryId(null)}
+          actorUid={actorUid}
+          userRole={userRole}
+          onRefresh={refreshGate}
+          onSaveDelivery={(input: GateDeliveryInput) => repo.saveGateDelivery({ ...input, userRole })}
+          onDeleteDelivery={(id) => repo.deleteGateDelivery(id, actorUid, userRole)}
+          onSaveUnits={(inputs: GateUnitInput[]) => repo.saveGateUnits(inputs)}
+          onDeleteUnit={(id) => repo.deleteGateUnit(id, actorUid, userRole)}
+          onApproveReport={(id, ref) => repo.approveDeliveryExportReport(id, ref, actorUid, userRole)}
+          onCloseForming={(id) => repo.closeDeliveryForming(id, actorUid)}
+          onLoadOlderDeliveries={async (after) => (await repo.loadOlderGateDeliveries?.(after))?.length ?? 0}
+          onPrintUnit={props.onPrintUnit}
+          onToast={props.onToast}
+        />
+      </Suspense>
     );
   }
   if (activeTab === 'WYDANIA') {
     return (
-      <DispatchesTab
-        dispatches={props.dispatches}
-        dispatchUnits={props.dispatchUnits}
-        units={props.units}
-        deliveries={props.deliveries}
-        reopenHistory={props.reopenHistory}
-        actorUid={actorUid}
-        userRole={userRole}
-        onSaveDispatch={(input: GateDispatchInput) => repo.saveGateDispatch(input)}
-        onAssignUnit={(dId, uId) => repo.assignUnitToDispatch(dId, uId, actorUid)}
-        onUnassignUnit={(dId, uId) => repo.unassignUnitFromDispatch(dId, uId, actorUid)}
-        onSetLoaded={(dId, uId, loaded) => repo.setDispatchUnitLoaded(dId, uId, loaded, actorUid)}
-        onCloseDispatch={(dId, overrideNote) => repo.closeDispatch({ dispatchId: dId, actorUid, userRole, overrideNote })}
-        onReopenDispatch={(dId, reason) => repo.reopenDispatch({ dispatchId: dId, actorUid, userRole, reason })}
-        onLoadArchived={(after) => repo.loadArchivedDispatches(after)}
-        onToast={props.onToast}
-      />
+      <Suspense fallback={<GlobalTabFallback />}>
+        <DispatchesTab
+          dispatches={props.dispatches}
+          dispatchUnits={props.dispatchUnits}
+          units={props.units}
+          deliveries={props.deliveries}
+          reopenHistory={props.reopenHistory}
+          actorUid={actorUid}
+          userRole={userRole}
+          onSaveDispatch={(input: GateDispatchInput) => repo.saveGateDispatch(input)}
+          onAssignUnit={(dId, uId) => repo.assignUnitToDispatch(dId, uId, actorUid)}
+          onUnassignUnit={(dId, uId) => repo.unassignUnitFromDispatch(dId, uId, actorUid)}
+          onSetLoaded={(dId, uId, loaded) => repo.setDispatchUnitLoaded(dId, uId, loaded, actorUid)}
+          onCloseDispatch={(dId, overrideNote) => repo.closeDispatch({ dispatchId: dId, actorUid, userRole, overrideNote })}
+          onReopenDispatch={(dId, reason) => repo.reopenDispatch({ dispatchId: dId, actorUid, userRole, reason })}
+          onLoadArchived={(after) => repo.loadArchivedDispatches(after)}
+          onToast={props.onToast}
+        />
+      </Suspense>
     );
   }
   if (activeTab === 'STANY') {
     return (
-      <InventoryTab
-        deliveries={props.deliveries}
-        units={props.units}
-        dispatches={props.dispatches}
-        dispatchUnits={props.dispatchUnits}
-        reopenHistory={props.reopenHistory}
-        drivers={props.drivers}
-        photos={props.photos}
-        localPhotos={props.localPhotos}
-        gateAudit={props.gateAudit}
-        actorUid={actorUid}
-        mode={props.repoMode}
-        userRole={userRole}
-        onRefresh={refreshGate}
-        onUpdateUnit={(input: {
-          unitId: string;
-          patch: { location?: string; status?: GateUnitStatus; isDamaged?: boolean; damageNote?: string; blockReason?: string };
-          reason?: string;
-        }) => repo.updateGateUnitState({ ...input, actorUid, userRole })}
-        onLoadOlderUnits={async (after) => (await repo.loadOlderGateUnits?.(after))?.length ?? 0}
-        onPrintUnit={props.onPrintUnit}
-        onToast={props.onToast}
-      />
+      <Suspense fallback={<GlobalTabFallback />}>
+        <InventoryTab
+          deliveries={props.deliveries}
+          units={props.units}
+          dispatches={props.dispatches}
+          dispatchUnits={props.dispatchUnits}
+          reopenHistory={props.reopenHistory}
+          drivers={props.drivers}
+          photos={props.photos}
+          localPhotos={props.localPhotos}
+          gateAudit={props.gateAudit}
+          actorUid={actorUid}
+          mode={props.repoMode}
+          userRole={userRole}
+          onRefresh={refreshGate}
+          onUpdateUnit={(input: {
+            unitId: string;
+            patch: { location?: string; status?: GateUnitStatus; isDamaged?: boolean; damageNote?: string; blockReason?: string };
+            reason?: string;
+          }) => repo.updateGateUnitState({ ...input, actorUid, userRole })}
+          onLoadOlderUnits={async (after) => (await repo.loadOlderGateUnits?.(after))?.length ?? 0}
+          onPrintUnit={props.onPrintUnit}
+          onToast={props.onToast}
+        />
+      </Suspense>
     );
   }
 
   if (activeTab === 'BRAMA') {
     return (
-      <GateTab
-        drivers={props.drivers}
-        deliveries={props.deliveries}
-        dispatches={props.dispatches}
-        actorUid={actorUid}
-        userRole={userRole}
-        mode={props.repoMode}
-        onRefresh={refreshGate}
-        onSaveDriver={(input) => repo.saveGateDriver(input)}
-        onCheckout={(driverId) => repo.checkoutGateDriver(driverId, actorUid)}
-        onUndoCheckout={(driverId) => repo.undoCheckoutGateDriver(driverId, actorUid, userRole)}
-        onAnonymizeExpired={() => repo.anonymizeExpiredDrivers(actorUid, userRole)}
-        onToast={props.onToast}
-      />
+      <Suspense fallback={<GlobalTabFallback />}>
+        <GateTab
+          drivers={props.drivers}
+          deliveries={props.deliveries}
+          dispatches={props.dispatches}
+          actorUid={actorUid}
+          userRole={userRole}
+          mode={props.repoMode}
+          onRefresh={refreshGate}
+          onSaveDriver={(input) => repo.saveGateDriver(input)}
+          onCheckout={(driverId) => repo.checkoutGateDriver(driverId, actorUid)}
+          onUndoCheckout={(driverId) => repo.undoCheckoutGateDriver(driverId, actorUid, userRole)}
+          onAnonymizeExpired={() => repo.anonymizeExpiredDrivers(actorUid, userRole)}
+          onToast={props.onToast}
+        />
+      </Suspense>
     );
   }
   if (activeTab === 'KARTOTEKA') {
     return (
-      <PhotosTab
-        photos={props.photos}
-        localPhotos={props.localPhotos}
-        deliveries={props.deliveries}
-        units={props.units}
-        dispatches={props.dispatches}
-        atypicalRecords={props.atypicalRecords}
-        actorUid={actorUid}
-        userRole={userRole}
-        repoMode={props.repoMode}
-        onAddPhoto={(input) => repo.addKartotekaPhoto(input)}
-        onRetryPhoto={(photoId) => repo.retryKartotekaPhotoUpload(photoId, actorUid)}
-        onDeletePhoto={(photoId) => repo.deleteKartotekaPhoto(photoId, actorUid, userRole)}
-        onPurgeExpired={() => repo.purgeExpiredKartotekaPhotos(actorUid, userRole)}
-        onToast={props.onToast}
-      />
+      <Suspense fallback={<GlobalTabFallback />}>
+        <PhotosTab
+          photos={props.photos}
+          localPhotos={props.localPhotos}
+          deliveries={props.deliveries}
+          units={props.units}
+          dispatches={props.dispatches}
+          atypicalRecords={props.atypicalRecords}
+          actorUid={actorUid}
+          userRole={userRole}
+          repoMode={props.repoMode}
+          onAddPhoto={(input) => repo.addKartotekaPhoto(input)}
+          onRetryPhoto={(photoId) => repo.retryKartotekaPhotoUpload(photoId, actorUid)}
+          onDeletePhoto={(photoId) => repo.deleteKartotekaPhoto(photoId, actorUid, userRole)}
+          onPurgeExpired={() => repo.purgeExpiredKartotekaPhotos(actorUid, userRole)}
+          onToast={props.onToast}
+        />
+      </Suspense>
     );
   }
 
   if (activeTab === 'ZESPOL') {
     return (
-      <TeamTab
-        repoMode={props.repoMode}
-        actorUid={actorUid}
-        userRole={userRole}
-        pendingOutboxCount={props.pendingCount}
-        deadLetterCount={props.teamProps.deadLetterCount}
-        zebraOnline={props.teamProps.zebraOnline}
-        zebraQueuedCount={props.teamProps.zebraQueuedCount}
-        updateAvailable={props.teamProps.updateAvailable}
-        onSwitchMockRole={props.teamProps.isMockMode ? props.teamProps.onSwitchMockRole : undefined}
-        onOpenDeadLetters={props.teamProps.onOpenDeadLetters}
-        onCheckSwUpdate={props.teamProps.onCheckSwUpdate}
-        onToast={props.onToast}
-      />
+      <Suspense fallback={<GlobalTabFallback />}>
+        <TeamTab
+          repoMode={props.repoMode}
+          authProvider={props.teamProps.authProvider}
+          actorUid={actorUid}
+          userRole={userRole}
+          pendingOutboxCount={props.pendingCount}
+          deadLetterCount={props.teamProps.deadLetterCount}
+          zebraOnline={props.teamProps.zebraOnline}
+          zebraQueuedCount={props.teamProps.zebraQueuedCount}
+          updateAvailable={props.teamProps.updateAvailable}
+          onSwitchMockRole={props.teamProps.isMockMode ? props.teamProps.onSwitchMockRole : undefined}
+          onOpenDeadLetters={props.teamProps.onOpenDeadLetters}
+          onCheckSwUpdate={props.teamProps.onCheckSwUpdate}
+          onToast={props.onToast}
+        />
+      </Suspense>
     );
   }
 

@@ -260,6 +260,11 @@ export function createOcrRouter(): Router {
         }
         bucket.count += 1;
       } else {
+        if (rateBuckets.size >= 1024) {
+          for (const [k, v] of rateBuckets.entries()) {
+            if (now - v.windowStartMs >= 60_000) rateBuckets.delete(k);
+          }
+        }
         rateBuckets.set(uid, { windowStartMs: now, count: 1 });
       }
 

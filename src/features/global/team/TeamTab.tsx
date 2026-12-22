@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { UserRole } from '../../../config/roles';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
+import { LocalTeamPanel } from './LocalTeamPanel';
 import { TeamAuditLogPanel } from './TeamAuditLogPanel';
 import { TeamRolesPanel } from './TeamRolesPanel';
 
@@ -14,6 +15,7 @@ const SUB_TABS: ReadonlyArray<{ id: TeamSubTab; label: string }> = [
 
 interface TeamTabProps {
   repoMode: 'MOCK' | 'FIREBASE';
+  authProvider?: 'LOCAL_PASS' | 'FIREBASE' | 'MOCK';
   actorUid: string;
   userRole: UserRole;
   pendingOutboxCount: number;
@@ -55,13 +57,21 @@ export function TeamTab(props: TeamTabProps) {
       </div>
 
       {subTab === 'ROLES' && (
-        <TeamRolesPanel
-          repoMode={props.repoMode}
-          actorUid={props.actorUid}
-          userRole={props.userRole}
-          onSwitchMockRole={props.repoMode === 'MOCK' ? props.onSwitchMockRole : undefined}
-          onToast={props.onToast}
-        />
+        props.authProvider === 'LOCAL_PASS' ? (
+          <LocalTeamPanel
+            actorUid={props.actorUid}
+            userRole={props.userRole}
+            onToast={props.onToast}
+          />
+        ) : (
+          <TeamRolesPanel
+            repoMode={props.repoMode}
+            actorUid={props.actorUid}
+            userRole={props.userRole}
+            onSwitchMockRole={props.repoMode === 'MOCK' ? props.onSwitchMockRole : undefined}
+            onToast={props.onToast}
+          />
+        )
       )}
 
       {subTab === 'LOG' && (

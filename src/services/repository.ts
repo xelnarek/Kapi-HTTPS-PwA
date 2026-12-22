@@ -155,8 +155,19 @@ export interface WmsRepository {
 }
 
 let activeRepository: WmsRepository | null = null;
+let activeAuthProvider: 'LOCAL_PASS' | 'FIREBASE' | 'MOCK' = 'MOCK';
+
+export function setRepositoryAuthProvider(provider: 'LOCAL_PASS' | 'FIREBASE' | 'MOCK'): void {
+  if (activeAuthProvider !== provider) {
+    activeAuthProvider = provider;
+    resetWmsRepository();
+  }
+}
 
 export function selectRepositoryMode(): 'FIREBASE' | 'MOCK' {
+  if (activeAuthProvider === 'LOCAL_PASS' || activeAuthProvider === 'MOCK') {
+    return 'MOCK';
+  }
   const blocker = getProductionConfigBlockerReason();
   if (blocker) {
     throw new Error(blocker);

@@ -52,6 +52,7 @@ interface GlobalDashboardTabProps {
   connection: ConnectionState;
   pendingCount: number;
   repoMode: 'MOCK' | 'FIREBASE';
+  authProvider?: 'LOCAL_PASS' | 'FIREBASE' | 'MOCK';
   deliveries: readonly GateDelivery[];
   onChangeScope: (scope: GateScopeFilter) => void;
   onNavigate: (tab: GlobalTab) => void;
@@ -66,6 +67,7 @@ export function GlobalDashboardTab({
   connection,
   pendingCount,
   repoMode,
+  authProvider,
   deliveries,
   onChangeScope,
   onNavigate,
@@ -266,9 +268,11 @@ export function GlobalDashboardTab({
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold text-[#E3E8EF]">{connectionLabel}</div>
           <div className="text-[12px] text-[#8896AA] mt-0.5 tabular-nums">
-            {repoMode === 'MOCK'
-              ? 'Tryb podglądu lokalnego z danymi przykładowymi.'
-              : 'Połączono z chmurą magazynu.'}
+            {repoMode === 'FIREBASE'
+              ? 'Połączono z chmurą magazynu.'
+              : authProvider === 'LOCAL_PASS'
+                ? 'Tryb lokalny (login i hasło) — dane zapisywane w pamięci tego urządzenia.'
+                : 'Tryb podglądu lokalnego z danymi przykładowymi.'}
             {summary.demoRecordsExcluded > 0 ? ` · Odfiltrowano rekordy testowe: ${summary.demoRecordsExcluded}` : ''}
           </div>
         </div>

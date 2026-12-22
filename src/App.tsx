@@ -229,14 +229,16 @@ export default function App() {
     return (
       <LoginScreen
         selectedDepartment={department}
-        isFirebaseConfigured={auth.isFirebaseConfigured}
-        isMockAllowed={auth.isMockAllowed}
+        needsSetup={auth.needsSetup}
+        statusLoading={auth.statusLoading}
         loading={auth.loading}
         error={auth.error}
+        notice={auth.notice}
         onSelectDepartment={setDepartment}
-        onGooglePopup={() => void auth.signInGooglePopup()}
-        onGoogleRedirect={() => void auth.signInGoogleRedirect()}
-        onEnterMock={auth.enterMockMode}
+        onSetupAdmin={(login, pass, name) => void auth.setupFirstAdmin(login, pass, name)}
+        onLogin={(login, pass) => void auth.signInLocal(login, pass)}
+        onRegister={(login, pass, name) => auth.registerLocal(login, pass, name)}
+        onClearMessages={auth.clearError}
       />
     );
   }
@@ -257,6 +259,7 @@ export default function App() {
         paczkiTab={paczkiTab}
         globalTab={globalTab}
         repoMode={repo.mode}
+        statusLabelOverride={currentUser.authProvider === 'LOCAL_PASS' ? 'LOKALNY' : undefined}
         connection={syncSnap.connection}
         pendingCount={syncSnap.pendingCount}
         deadLetterCount={syncSnap.deadLetterCount}
@@ -332,6 +335,7 @@ export default function App() {
             onOpenShiftHandover={() => setShiftHandoverOpen(true)}
             onToast={notifyByTone}
             teamProps={{
+              authProvider: currentUser.authProvider,
               deadLetterCount: syncSnap.deadLetterCount,
               zebraOnline: zebra.bridgeOnline,
               zebraQueuedCount: zebra.queuedCount,

@@ -4,6 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import { applyCorsHeaders } from './server/authMiddleware';
 import { createControlTowerRouter } from './server/controlTower';
+import { createLocalAuthRouter } from './server/localAuthRoutes';
 import { createMailRouter } from './server/mailService';
 import { createOcrRouter } from './server/ocrService';
 import { createZebraBridgeRouter } from './server/zebraBridge';
@@ -12,6 +13,7 @@ const BASE_PATH = '/Kapi-HTTPS-PwA';
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -26,13 +28,17 @@ async function startServer() {
   app.use('/api', corsGuard);
   app.use(`${BASE_PATH}/api`, corsGuard);
 
-  // API serwera WMS (OCR proxy Gemini, Mail IMAP/SMTP TLS, Zebra TCP 9100 bridge, Control Tower)
+  const localAuthRouter = createLocalAuthRouter();
+
+  // API serwera WMS (logowanie login/hasło, OCR proxy Gemini, Mail IMAP/SMTP TLS, Zebra TCP 9100 bridge, Control Tower)
+  app.use('/api/local-auth', localAuthRouter);
   app.use('/api/ocr', createOcrRouter());
   app.use('/api/mail', createMailRouter());
   app.use('/api/zebra-local', createZebraBridgeRouter());
   app.use('/api/tower', createControlTowerRouter());
 
   // Obsługa prefiksu bazowego /Kapi-HTTPS-PwA/api/* z PWA
+  app.use(`${BASE_PATH}/api/local-auth`, localAuthRouter);
   app.use(`${BASE_PATH}/api/ocr`, createOcrRouter());
   app.use(`${BASE_PATH}/api/mail`, createMailRouter());
   app.use(`${BASE_PATH}/api/zebra-local`, createZebraBridgeRouter());

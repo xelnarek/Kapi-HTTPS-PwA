@@ -24,6 +24,7 @@ interface BeforeInstallPromptEvent extends Event {
 interface TopBarProps {
   title: string;
   repoMode: 'MOCK' | 'FIREBASE';
+  statusLabelOverride?: string;
   connection: ConnectionState;
   pendingCount: number;
   deadLetterCount: number;
@@ -47,6 +48,7 @@ interface TopBarProps {
 export function TopBar({
   title,
   repoMode,
+  statusLabelOverride,
   connection,
   pendingCount,
   deadLetterCount,
@@ -92,11 +94,14 @@ export function TopBar({
   };
 
   const isMockMode = repoMode === 'MOCK';
-  const badgeLabel = isMockMode && connection === 'LIVE' ? 'MOCK' : connection;
+  const badgeLabel =
+    isMockMode && connection === 'LIVE' ? (statusLabelOverride ?? 'MOCK') : connection;
 
   const statusColor =
     isMockMode && connection === 'LIVE'
-      ? 'bg-[#8896AA]'
+      ? statusLabelOverride
+        ? 'bg-[#6B9EC8]'
+        : 'bg-[#8896AA]'
       : connection === 'LIVE'
         ? 'bg-[#3BB273]'
         : connection === 'SYNC'

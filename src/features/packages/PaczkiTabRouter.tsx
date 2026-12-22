@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import type { ToastMessage } from '../../components/ToastBanner';
 import type { UserRole } from '../../config/roles';
 import type { AtypicalUpsertInput, PackageUpsertInput } from '../../services/repository';
@@ -12,11 +13,20 @@ import type {
 import type { ParsedAwbResult } from '../../utils/awbValidator';
 import type { FeedbackKind } from '../../utils/feedback';
 import type { ZebraDraftTarget } from '../zebra/useZebraState';
-import { BufferTab } from './buffer/BufferTab';
-import { DatabaseTab } from './DatabaseTab';
-import { ReportTab } from './report/ReportTab';
 import { ScanTab } from './ScanTab';
-import { T1Tab } from './t1/T1Tab';
+
+const BufferTab = lazy(() => import('./buffer/BufferTab').then((m) => ({ default: m.BufferTab })));
+const DatabaseTab = lazy(() => import('./DatabaseTab').then((m) => ({ default: m.DatabaseTab })));
+const ReportTab = lazy(() => import('./report/ReportTab').then((m) => ({ default: m.ReportTab })));
+const T1Tab = lazy(() => import('./t1/T1Tab').then((m) => ({ default: m.T1Tab })));
+
+function TabLoadingFallback() {
+  return (
+    <div className="rounded-2xl bg-[#141920] border border-[#26303D] p-6 text-center text-[13px] text-[#8896AA]">
+      Ładowanie modułu...
+    </div>
+  );
+}
 
 interface PaczkiTabRouterProps {
   activeTab: PaczkiTab;
@@ -84,60 +94,55 @@ export function PaczkiTabRouter({
       />
     );
   }
-  if (activeTab === 'BAZA') {
-    return (
-      <DatabaseTab
-        packages={packages}
-        uid={uid}
-        userRole={userRole}
-        operatorName={operatorName}
-        onAssignSector={onAssignSector}
-        onAssignStatus={onAssignStatus}
-        onDeletePackages={onDeletePackages}
-        onImportPackages={onBatchUpsertPackages}
-        onOpenZebra={onOpenZebra}
-        onClearAll={onClearAll}
-        onNotify={onNotify}
-      />
-    );
-  }
-  if (activeTab === 'BUFOR') {
-    return (
-      <BufferTab
-        packages={packages}
-        uid={uid}
-        operatorName={operatorName}
-        onCommit={onBatchUpsertPackages}
-        onNotify={onNotify}
-      />
-    );
-  }
-  if (activeTab === 'T1_MRN') {
-    return (
-      <T1Tab
-        records={atypicalRecords}
-        uid={uid}
-        userRole={userRole}
-        operatorName={operatorName}
-        onSave={onUpsertAtypical}
-        onBatchSave={onBatchUpsertAtypical}
-        onDelete={onDeleteAtypical}
-        onNotify={onNotify}
-      />
-    );
-  }
   return (
-    <ReportTab
-      packages={packages}
-      atypicalRecords={atypicalRecords}
-      deadLetterCount={deadLetterCount}
-      uid={uid}
-      operatorName={operatorName}
-      onImportPackages={onBatchUpsertPackages}
-      onImportAtypical={onBatchUpsertAtypical}
-      onOpenDeadLetters={onOpenDeadLetters}
-      onOpenShiftHandover={onOpenShiftHandover}
-      onNotify={onNotify}
-    />
+    <Suspense fallback={<TabLoadingFallback />}>
+      {activeTab === 'BAZA' ? (
+        <DatabaseTab
+          packages={packages}
+          uid={uid}
+          userRole={userRole}
+          operatorName={operatorName}
+          onAssignSector={onAssignSector}
+          onAssignStatus={onAssignStatus}
+          onDeletePackages={onDeletePackages}
+          onImportPackages={onBatchUpsertPackages}
+          onOpenZebra={onOpenZebra}
+          onClearAll={onClearAll}
+          onNotify={onNotify}
+        />
+      ) : activeTab === 'BUFOR' ? (
+        <BufferTab
+          packages={packages}
+          uid={uid}
+          operatorName={operatorName}
+          onCommit={onBatchUpsertPackages}
+          onNotify={onNotify}
+        />
+      ) : activeTab === 'T1_MRN' ? (
+        <T1Tab
+          records={atypicalRecords}
+          uid={uid}
+          userRole={userRole}
+          operatorName={operatorName}
+          onSave={onUpsertAtypical}
+          onBatchSave={onBatchUpsertAtypical}
+          onDelete={onDeleteAtypical}
+          onNotify={onNotify}
+        />
+      ) : (
+        <ReportTab
+          packages={packages}
+          atypicalRecords={atypicalRecords}
+          deadLetterCount={deadLetterCount}
+          uid={uid}
+          operatorName={operatorName}
+          onImportPackages={onBatchUpsertPackages}
+          onImportAtypical={onBatchUpsertAtypical}
+          onOpenDeadLetters={onOpenDeadLetters}
+          onOpenShiftHandover={onOpenShiftHandover}
+          onNotify={onNotify}
+        />
+      )}
+    </Suspense>
   );
 }

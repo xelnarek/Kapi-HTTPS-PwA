@@ -13,6 +13,8 @@ export type GlobalTab =
   | 'KARTOTEKA'
   | 'ZESPOL';
 
+export type AuthProviderKind = 'LOCAL_PASS' | 'FIREBASE' | 'MOCK';
+
 export interface AuthenticatedUser {
   uid: string;
   email: string;
@@ -20,6 +22,8 @@ export interface AuthenticatedUser {
   role: UserRole;
   isMock: boolean;
   emailVerified: boolean;
+  authProvider?: AuthProviderKind;
+  login?: string;
 }
 
 export interface ShiftOperator {
