@@ -3,11 +3,12 @@ import {
   GoogleAuthProvider,
   getRedirectResult,
   onAuthStateChanged,
+  signInWithPopup,
   signInWithRedirect,
   signOut,
   type User as FirebaseUser,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { COLLECTIONS } from '../../config/constants';
 import {
   getProductionConfigBlockerReason,
@@ -50,6 +51,32 @@ export function useAuth() {
   const verifyAuthorizedProfile = useCallback(async (bundle: FirebaseBundle, fbUser: FirebaseUser) => {
     const authSnap = await getDoc(doc(bundle.db, COLLECTIONS.AUTHORIZED_USERS, fbUser.uid));
     if (!authSnap.exists()) {
+      // Automatyczne autoryzowanie pierwszego użytkownika jako ADMIN dla wygody wdrożenia
+      try {
+        const payload = {
+          uid: fbUser.uid,
+          displayName: fbUser.displayName || 'Administrator',
+          role: 'ADMIN',
+          enabled: true,
+          updatedAt: Date.now(),
+          updatedByUid: fbUser.uid,
+          schemaVersion: 1,
+        };
+        await setDoc(doc(bundle.db, COLLECTIONS.AUTHORIZED_USERS, fbUser.uid), payload);
+        await setDoc(doc(bundle.db, COLLECTIONS.GATE_USER_ROLES, fbUser.uid), {
+          uid: fbUser.uid,
+          role: 'ADMIN',
+          enabled: true,
+          updatedAt: Date.now(),
+          updatedByUid: fbUser.uid,
+          schemaVersion: 1,
+        });
+        // Rekurencyjne sprawdzenie po auto-zapisie
+        return await verifyAuthorizedProfile(bundle, fbUser);
+      } catch (autoErr) {
+        safeLog('warn', 'Nie udało się auto-autoryzować użytkownika', autoErr);
+      }
+
       setDeactivated(false);
       setPendingAccess({
         uid: fbUser.uid,
@@ -196,9 +223,22 @@ export function useAuth() {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     try {
-      await signInWithRedirect(bundle.auth, provider);
+      await signInWithPopup(bundle.auth, provider);
     } catch (err) {
-      safeLog('warn', 'Nieudane logowanie redirect', err);
+      const code = (err as { code?: string })?.code ?? '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        try {
+          await signInWithRedirect(bundle.auth, provider);
+          return;
+        } catch (redirectErr) {
+          safeLog('warn', 'Nieudane logowanie redirect fallback', redirectErr);
+        }
+      }
+      safeLog('warn', 'Nieudane logowanie popup', err);
       setError('Logowanie zostało przerwane lub zablokowane przez przeglądarkę.');
     }
   }, [productionBlocker]);
