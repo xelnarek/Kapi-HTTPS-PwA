@@ -2,7 +2,19 @@ import { useEffect, useState } from 'react';
 import { Shield, ShieldAlert, UserCheck, UserX } from 'lucide-react';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { getRoleLabel, UserRole } from '../../../config/roles';
-import { loadTeamMembersFirebase, updateTeamMemberFirebaseAtomic } from './teamFirebaseService';
+import {
+  subscribeActiveUsersFirebase,
+  type ActivePresenceEntry,
+} from '../../../services/activePresenceService';
+import {
+  approveAccessRequestAtomic,
+  rejectAccessRequest,
+  subscribeAccessRequestsFirebase,
+  subscribeTeamMembersFirebase,
+  updateTeamMemberFirebaseAtomic,
+  type AccessRequestEntry,
+} from './teamFirebaseService';
+import { OnlineDevicesPanel, PendingRequestsPanel } from './TeamLiveSections';
 import {
   canUpdateTeamMember,
   createMockTeamSeed,
@@ -43,6 +55,8 @@ export function TeamRolesPanel({
   const [members, setMembers] = useState<TeamMember[]>(() =>
     repoMode === 'MOCK' ? createMockTeamSeed() : [],
   );
+  const [accessRequests, setAccessRequests] = useState<AccessRequestEntry[]>([]);
+  const [onlineDevices, setOnlineDevices] = useState<ActivePresenceEntry[]>([]);
   const [loading, setLoading] = useState(repoMode === 'FIREBASE');
   const [error, setError] = useState<string | null>(null);
   const [pendingChange, setPendingChange] = useState<{
@@ -56,29 +70,70 @@ export function TeamRolesPanel({
   useEffect(() => {
     if (repoMode === 'MOCK') {
       setMembers(createMockTeamSeed());
+      setAccessRequests([]);
+      setOnlineDevices([]);
       setLoading(false);
       setError(null);
       return;
     }
-    let mounted = true;
+
     setLoading(true);
-    void loadTeamMembersFirebase()
-      .then((list) => {
-        if (!mounted) return;
-        setMembers(list);
-        setError(null);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setError('Brak uprawnień do listy zespołu lub błąd połączenia (wymagana rola Administratora).');
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+    const unsubs: Array<() => void> = [];
+
+    unsubs.push(
+      subscribeActiveUsersFirebase((entries) => {
+        setOnlineDevices(entries);
+      }),
+    );
+
+    if (canManage) {
+      unsubs.push(
+        subscribeTeamMembersFirebase(
+          (list) => {
+            setMembers(list);
+            setError(null);
+            setLoading(false);
+          },
+          () => {
+            setError('Brak uprawnień do listy zespołu lub błąd połączenia (wymagana rola Administratora).');
+            setLoading(false);
+          },
+        ),
+      );
+      unsubs.push(
+        subscribeAccessRequestsFirebase((reqs) => {
+          setAccessRequests(reqs);
+        }),
+      );
+    } else {
+      setMembers([]);
+      setAccessRequests([]);
+      setLoading(false);
+      setError(null);
+    }
+
     return () => {
-      mounted = false;
+      for (const unsub of unsubs) unsub();
     };
-  }, [repoMode]);
+  }, [canManage, repoMode]);
+
+  const handleApproveRequest = async (req: AccessRequestEntry, role: UserRole) => {
+    try {
+      await approveAccessRequestAtomic(req, role);
+      onToast(`Zatwierdzono dostęp: ${req.displayName} → ${getRoleLabel(role)}.`, 'info');
+    } catch {
+      onToast('Nie udało się zatwierdzić prośby o dostęp.', 'danger');
+    }
+  };
+
+  const handleRejectRequest = async (req: AccessRequestEntry) => {
+    try {
+      await rejectAccessRequest(req.uid);
+      onToast(`Odrzucono prośbę: ${req.displayName}.`, 'warning');
+    } catch {
+      onToast('Nie udało się odrzucić prośby o dostęp.', 'danger');
+    }
+  };
 
   const requestUpdate = (target: TeamMember, nextRole: UserRole, nextEnabled: boolean) => {
     const check = canUpdateTeamMember({
@@ -170,6 +225,18 @@ export function TeamRolesPanel({
             </div>
           )}
         </div>
+      )}
+
+      {repoMode === 'FIREBASE' && (
+        <OnlineDevicesPanel entries={onlineDevices} />
+      )}
+
+      {repoMode === 'FIREBASE' && canManage && (
+        <PendingRequestsPanel
+          requests={accessRequests}
+          onApprove={handleApproveRequest}
+          onReject={handleRejectRequest}
+        />
       )}
 
       <div className="rounded-xl bg-[#141920] border border-[#26303D] px-3.5 py-2.5 flex items-start gap-2.5 text-[12px] text-[#97A3B4] leading-snug">

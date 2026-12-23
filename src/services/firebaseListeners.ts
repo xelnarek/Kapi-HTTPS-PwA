@@ -5,6 +5,7 @@ import {
   orderBy,
   query,
   where,
+  type QuerySnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { COLLECTIONS, SYNC_LIMITS } from '../config/constants';
@@ -25,10 +26,51 @@ import type {
   GateUnit,
 } from '../types/gate';
 import type { AtypicalRecord, PackageRecord } from '../types/packages';
+import { SyncItemStatus } from '../types/sync';
+import { buildFirestoreErrorInfo, OperationType } from '../utils/firestoreErrors';
 import { toMillis } from './firebasePush';
 
+async function getPendingEntityKeys(entityType: string): Promise<Set<string>> {
+  const rows = await kapiDb.syncOutbox
+    .where('entityType')
+    .equals(entityType)
+    .toArray();
+  const keys = new Set<string>();
+  for (const r of rows) {
+    if (r.status !== SyncItemStatus.DEAD_LETTER) {
+      keys.add(r.entityKey);
+    }
+  }
+  return keys;
+}
+
+function getRemovedDocIds(snap: QuerySnapshot): string[] {
+  const removed: string[] = [];
+  for (const change of snap.docChanges()) {
+    if (change.type === 'removed') {
+      removed.push(change.doc.id);
+    }
+  }
+  return removed;
+}
+
+async function applyRemovedIds(
+  entityType: string,
+  snap: QuerySnapshot,
+  deleteFn: (ids: string[]) => Promise<void>,
+): Promise<boolean> {
+  const removed = getRemovedDocIds(snap);
+  if (removed.length === 0) return false;
+  const pending = await getPendingEntityKeys(entityType);
+  const safeIds = removed.filter((id) => !pending.has(id));
+  if (safeIds.length === 0) return false;
+  await deleteFn(safeIds);
+  return true;
+}
+
 /**
- * Podpina subskrypcje Firestore wyłącznie dla aktywnego działu.
+ * Podpina subskrypcje Firestore w czasie rzeczywistym dla aktywnego działu,
+ * obsługując również zdalne usuwanie dokumentów bez nadpisywania lokalnej kolejki offline.
  */
 export function startFirebaseListeners(
   department: Department,
@@ -50,11 +92,19 @@ export function startFirebaseListeners(
       onSnapshot(
         pkgQuery,
         async (snap) => {
-          for (const docSnap of snap.docs) {
+          const pending = await getPendingEntityKeys(COLLECTIONS.PACKAGES);
+          for (const change of snap.docChanges()) {
+            const docSnap = change.doc;
+            if (change.type === 'removed') {
+              if (!pending.has(docSnap.id)) {
+                await kapiDb.packages.delete(docSnap.id);
+              }
+              continue;
+            }
             const data = docSnap.data() as PackageRecord;
             const remoteServerTs = toMillis(data.serverUpdatedAt);
             const local = await kapiDb.packages.get(docSnap.id);
-            const conflict = local
+            const conflict = local && pending.has(docSnap.id)
               ? hasServerTimestampConflict(local.serverUpdatedAt, remoteServerTs) &&
                 local.updatedAt > (local.serverUpdatedAt ?? 0)
               : false;
@@ -83,7 +133,7 @@ export function startFirebaseListeners(
           }
           await onUpdate();
         },
-        (err) => safeLog('warn', 'Błąd subskrypcji paczek', err),
+        (err) => safeLog('warn', 'Błąd subskrypcji paczek', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.PACKAGES)),
       ),
     );
 
@@ -96,7 +146,15 @@ export function startFirebaseListeners(
       onSnapshot(
         t1Query,
         async (snap) => {
-          for (const docSnap of snap.docs) {
+          const pending = await getPendingEntityKeys(COLLECTIONS.ATYPICAL_RECORDS);
+          for (const change of snap.docChanges()) {
+            const docSnap = change.doc;
+            if (change.type === 'removed') {
+              if (!pending.has(docSnap.id)) {
+                await kapiDb.atypicalRecords.delete(docSnap.id);
+              }
+              continue;
+            }
             const data = docSnap.data() as AtypicalRecord;
             const local = await kapiDb.atypicalRecords.get(docSnap.id);
             await kapiDb.atypicalRecords.put({
@@ -109,7 +167,7 @@ export function startFirebaseListeners(
           }
           await onUpdate();
         },
-        (err) => safeLog('warn', 'Błąd subskrypcji rejestru T1/MRN', err),
+        (err) => safeLog('warn', 'Błąd subskrypcji rejestru T1/MRN', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.ATYPICAL_RECORDS)),
       ),
     );
     return unsubs;
@@ -125,19 +183,22 @@ export function startFirebaseListeners(
     onSnapshot(
       delQuery,
       async (snap) => {
+        await applyRemovedIds(COLLECTIONS.GATE_DELIVERIES, snap, (ids) => kapiDb.gateDeliveries.bulkDelete(ids));
         const deliveries: GateDelivery[] = snap.docs.map((d) => ({
           ...(d.data() as GateDelivery),
           id: d.id,
           serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
         }));
-        await kapiDb.gateDeliveries.bulkPut(deliveries);
-        for (const del of deliveries) {
-          const reconciled = orphanUnitBuffer.reconcileWithDelivery(del);
-          if (reconciled.length > 0) await kapiDb.gateUnits.bulkPut(reconciled);
+        if (deliveries.length > 0) {
+          await kapiDb.gateDeliveries.bulkPut(deliveries);
+          for (const del of deliveries) {
+            const reconciled = orphanUnitBuffer.reconcileWithDelivery(del);
+            if (reconciled.length > 0) await kapiDb.gateUnits.bulkPut(reconciled);
+          }
         }
         await onUpdate();
       },
-      (err) => safeLog('warn', 'Błąd subskrypcji dostaw Global', err),
+      (err) => safeLog('warn', 'Błąd subskrypcji dostaw Global', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.GATE_DELIVERIES)),
     ),
   );
 
@@ -151,6 +212,7 @@ export function startFirebaseListeners(
     onSnapshot(
       unitQuery,
       async (snap) => {
+        const deleted = await applyRemovedIds(COLLECTIONS.GATE_UNITS, snap, (ids) => kapiDb.gateUnits.bulkDelete(ids));
         const knownDeliveries = new Set((await kapiDb.gateDeliveries.toArray()).map((d) => d.id));
         const incoming: GateUnit[] = snap.docs.map((d) => ({
           ...(d.data() as GateUnit),
@@ -184,9 +246,11 @@ export function startFirebaseListeners(
           }
           await kapiDb.gateUnits.bulkPut(ready);
           await onUpdate();
+        } else if (deleted) {
+          await onUpdate();
         }
       },
-      (err) => safeLog('warn', 'Błąd subskrypcji jednostek Global', err),
+      (err) => safeLog('warn', 'Błąd subskrypcji jednostek Global', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.GATE_UNITS)),
     ),
   );
 
@@ -200,6 +264,7 @@ export function startFirebaseListeners(
     onSnapshot(
       dispQuery,
       async (snap) => {
+        await applyRemovedIds(COLLECTIONS.GATE_DISPATCHES, snap, (ids) => kapiDb.gateDispatches.bulkDelete(ids));
         const dispatches: GateDispatch[] = snap.docs.map((d) => ({
           ...(d.data() as GateDispatch),
           id: d.id,
@@ -208,7 +273,7 @@ export function startFirebaseListeners(
         if (dispatches.length > 0) await kapiDb.gateDispatches.bulkPut(dispatches);
         await onUpdate();
       },
-      (err) => safeLog('warn', 'Błąd subskrypcji wydań Global', err),
+      (err) => safeLog('warn', 'Błąd subskrypcji wydań Global', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.GATE_DISPATCHES)),
     ),
   );
 
@@ -221,6 +286,7 @@ export function startFirebaseListeners(
     onSnapshot(
       duQuery,
       async (snap) => {
+        await applyRemovedIds(COLLECTIONS.GATE_DISPATCH_UNITS, snap, (ids) => kapiDb.gateDispatchUnits.bulkDelete(ids));
         const links: GateDispatchUnit[] = snap.docs.map((d) => ({
           ...(d.data() as GateDispatchUnit),
           id: d.id,
@@ -229,7 +295,7 @@ export function startFirebaseListeners(
         if (links.length > 0) await kapiDb.gateDispatchUnits.bulkPut(links);
         await onUpdate();
       },
-      (err) => safeLog('warn', 'Błąd subskrypcji powiązań wydań', err),
+      (err) => safeLog('warn', 'Błąd subskrypcji powiązań wydań', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.GATE_DISPATCH_UNITS)),
     ),
   );
 
@@ -252,7 +318,7 @@ export function startFirebaseListeners(
           if (entries.length > 0) await kapiDb.gateDispatchReopenHistory.bulkPut(entries);
           await onUpdate();
         },
-        (err) => safeLog('warn', 'Błąd subskrypcji historii otwarć wydań', err),
+        (err) => safeLog('warn', 'Błąd subskrypcji historii otwarć wydań', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.GATE_DISPATCH_REOPEN_HISTORY)),
       ),
     );
   }
@@ -272,6 +338,7 @@ export function startFirebaseListeners(
       onSnapshot(
         driversQuery,
         async (snap) => {
+          await applyRemovedIds(COLLECTIONS.GATE_DRIVERS, snap, (ids) => kapiDb.gateDrivers.bulkDelete(ids));
           const items: GateDriver[] = snap.docs.map((d) => ({
             ...(d.data() as GateDriver),
             id: d.id,
@@ -280,7 +347,7 @@ export function startFirebaseListeners(
           if (items.length > 0) await kapiDb.gateDrivers.bulkPut(items);
           await onUpdate();
         },
-        (err) => safeLog('warn', 'Błąd subskrypcji bramy', err),
+        (err) => safeLog('warn', 'Błąd subskrypcji bramy', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.GATE_DRIVERS)),
       ),
     );
   }
@@ -295,6 +362,7 @@ export function startFirebaseListeners(
     onSnapshot(
       photosQuery,
       async (snap) => {
+        await applyRemovedIds(COLLECTIONS.GATE_PHOTOS, snap, (ids) => kapiDb.gatePhotos.bulkDelete(ids));
         const items: GatePhoto[] = snap.docs.map((d) => ({
           ...(d.data() as GatePhoto),
           id: d.id,
@@ -303,7 +371,7 @@ export function startFirebaseListeners(
         if (items.length > 0) await kapiDb.gatePhotos.bulkPut(items);
         await onUpdate();
       },
-      (err) => safeLog('warn', 'Błąd subskrypcji kartoteki zdjęć', err),
+      (err) => safeLog('warn', 'Błąd subskrypcji kartoteki zdjęć', buildFirestoreErrorInfo(err, OperationType.LIST, COLLECTIONS.GATE_PHOTOS)),
     ),
   );
 

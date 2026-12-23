@@ -1,49 +1,56 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   isExplicitDevMockRequested,
+  isFirebaseConfigured,
   isMockModeAllowed,
 } from '../../config/env';
-import { resetConnectionCheck } from '../../config/firebase';
+import { getFirebaseBundle, resetConnectionCheck, verifyFirestoreConnection } from '../../config/firebase';
 import { UserRole } from '../../config/roles';
+import { removeOwnPresence } from '../../services/activePresenceService';
 import { resetWmsRepository, setRepositoryAuthProvider } from '../../services/repository';
 import type { AuthenticatedUser } from '../../types/auth';
 import {
-  fetchLocalAuthStatus,
-  loginLocalUser,
-  registerLocalUser,
-  setLocalAuthToken,
-  setupLocalAdmin,
-  type LocalUserRecord,
-} from './localAuthClient';
+  resolveFirebaseUserAccess,
+  signInWithGooglePopup,
+  signOutFirebase,
+  subscribeOwnFirebaseAccess,
+} from './firebaseAuthService';
+import {
+  mapLocalUser,
+  MOCK_SESSION_KEY,
+  runRegisterLocal,
+  runSetupFirstAdmin,
+  runSignInLocal,
+} from './localAuthActions';
+import { fetchLocalAuthStatus, setLocalAuthToken, type LocalUserRecord } from './localAuthClient';
 import type { PendingAccessInfo } from './PendingAccessScreen';
-
-const MOCK_SESSION_KEY = 'kapi_mock_session_v1';
-
-function mapLocalUser(rec: LocalUserRecord): AuthenticatedUser {
-  return {
-    uid: rec.id,
-    login: rec.login,
-    email: '',
-    displayName: rec.displayName || rec.login,
-    role: rec.role,
-    isMock: false,
-    emailVerified: true,
-    authProvider: 'LOCAL_PASS',
-  };
-}
 
 export function useAuth() {
   const mockAllowed = isMockModeAllowed();
   const devMockRequested = isExplicitDevMockRequested();
+  const firebaseConfigured = isFirebaseConfigured();
 
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [needsSetup, setNeedsSetup] = useState<boolean>(false);
   const [statusLoading, setStatusLoading] = useState<boolean>(!devMockRequested);
   const [loading, setLoading] = useState<boolean>(false);
+  const [checkingAccess, setCheckingAccess] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [pendingAccess] = useState<PendingAccessInfo | null>(null);
+  const [pendingAccess, setPendingAccess] = useState<PendingAccessInfo | null>(null);
   const [deactivated, setDeactivated] = useState<boolean>(false);
+
+  const localOrMockRef = useRef(false);
+  const accessUnsubRef = useRef<(() => void) | null>(null);
+  const activeFbUserRef = useRef<FirebaseUser | null>(null);
+
+  const stopAccessListener = useCallback(() => {
+    if (accessUnsubRef.current) {
+      accessUnsubRef.current();
+      accessUnsubRef.current = null;
+    }
+  }, []);
 
   const loadStatus = useCallback(async (isActive?: () => boolean) => {
     setStatusLoading(true);
@@ -54,75 +61,169 @@ export function useAuth() {
       setError(null);
     } else {
       setNeedsSetup(false);
-      setError(res.error);
     }
     setStatusLoading(false);
   }, []);
+
+  const applyFirebaseUser = useCallback(
+    async (fbUser: FirebaseUser, isStillValid?: () => boolean) => {
+      activeFbUserRef.current = fbUser;
+      setCheckingAccess(true);
+      setError(null);
+      setRepositoryAuthProvider('FIREBASE');
+      resetWmsRepository();
+
+      const resolution = await resolveFirebaseUserAccess(fbUser);
+      if (isStillValid && !isStillValid()) return;
+      setCheckingAccess(false);
+
+      if (resolution.kind === 'ERROR') {
+        setUser(null);
+        setPendingAccess(null);
+        setDeactivated(false);
+        setError(resolution.error);
+        return;
+      }
+      if (resolution.kind === 'DEACTIVATED') {
+        setUser(null);
+        setPendingAccess(null);
+        setDeactivated(true);
+        return;
+      }
+      if (resolution.kind === 'PENDING') {
+        setUser(null);
+        setDeactivated(false);
+        setPendingAccess(resolution.pending);
+      } else {
+        void verifyFirestoreConnection();
+        setPendingAccess(null);
+        setDeactivated(false);
+        setNotice(null);
+        setUser(resolution.user);
+      }
+
+      stopAccessListener();
+      accessUnsubRef.current = subscribeOwnFirebaseAccess(fbUser, (state) => {
+        if (localOrMockRef.current) return;
+        if (state.deactivated) {
+          setUser(null);
+          setPendingAccess(null);
+          setDeactivated(true);
+          return;
+        }
+        if (state.active && state.role) {
+          const nextRole = state.role;
+          void verifyFirestoreConnection();
+          setPendingAccess(null);
+          setDeactivated(false);
+          setUser((prev) => {
+            if (prev && prev.authProvider === 'FIREBASE' && prev.uid === fbUser.uid) {
+              const nextName = state.displayName || prev.displayName;
+              if (prev.role === nextRole && prev.displayName === nextName) return prev;
+              return { ...prev, role: nextRole, displayName: nextName };
+            }
+            return {
+              uid: fbUser.uid,
+              email: fbUser.email ?? '',
+              displayName: state.displayName || fbUser.displayName || fbUser.email?.split('@')[0] || 'Operator',
+              role: nextRole,
+              isMock: false,
+              emailVerified: fbUser.emailVerified,
+              authProvider: 'FIREBASE',
+            };
+          });
+        }
+      });
+    },
+    [stopAccessListener],
+  );
 
   useEffect(() => {
     let active = true;
     if (devMockRequested && mockAllowed) {
       try {
         const raw = localStorage.getItem(MOCK_SESSION_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as AuthenticatedUser;
-          if (parsed?.isMock) {
-            setRepositoryAuthProvider('MOCK');
-            setUser({ ...parsed, authProvider: 'MOCK' });
-          }
+        const parsed = raw ? (JSON.parse(raw) as AuthenticatedUser) : null;
+        if (parsed?.isMock) {
+          localOrMockRef.current = true;
+          setRepositoryAuthProvider('MOCK');
+          setUser({ ...parsed, authProvider: 'MOCK' });
         }
-      } catch {
-        // ignore
-      }
+      } catch { /* ignore */ }
       setStatusLoading(false);
       return;
     }
+
     void loadStatus(() => active);
+    const bundle = firebaseConfigured ? getFirebaseBundle() : null;
+    if (!bundle) return () => { active = false; };
+
+    const unsubAuth = onAuthStateChanged(bundle.auth, (fbUser) => {
+      if (!active || localOrMockRef.current) return;
+      if (!fbUser) {
+        stopAccessListener();
+        activeFbUserRef.current = null;
+        setPendingAccess(null);
+        setDeactivated(false);
+        setUser((prev) => (prev?.authProvider === 'FIREBASE' ? null : prev));
+        return;
+      }
+      void applyFirebaseUser(fbUser, () => active && !localOrMockRef.current);
+    });
+
     return () => {
       active = false;
+      unsubAuth();
+      stopAccessListener();
     };
-  }, [devMockRequested, loadStatus, mockAllowed]);
+  }, [applyFirebaseUser, devMockRequested, firebaseConfigured, loadStatus, mockAllowed, stopAccessListener]);
 
-  const finishLocalSession = useCallback((rec: LocalUserRecord) => {
-    try {
-      localStorage.removeItem(MOCK_SESSION_KEY);
-    } catch {
-      // ignore
-    }
-    setRepositoryAuthProvider('LOCAL_PASS');
-    resetWmsRepository();
-    resetConnectionCheck();
-    setDeactivated(false);
+  const finishLocalSession = useCallback(
+    (rec: LocalUserRecord) => {
+      localOrMockRef.current = true;
+      stopAccessListener();
+      try { localStorage.removeItem(MOCK_SESSION_KEY); } catch { /* ignore */ }
+      setRepositoryAuthProvider('LOCAL_PASS');
+      resetWmsRepository();
+      resetConnectionCheck();
+      setPendingAccess(null);
+      setDeactivated(false);
+      setError(null);
+      setNotice(null);
+      setNeedsSetup(false);
+      setUser(mapLocalUser(rec));
+    },
+    [stopAccessListener],
+  );
+
+  const signInGoogle = useCallback(async () => {
     setError(null);
     setNotice(null);
-    setNeedsSetup(false);
-    setUser(mapLocalUser(rec));
-  }, []);
+    localOrMockRef.current = false;
+    setLocalAuthToken(null);
+    setLoading(true);
+    try {
+      const res = await signInWithGooglePopup();
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      await applyFirebaseUser(res.user);
+    } finally {
+      setLoading(false);
+    }
+  }, [applyFirebaseUser]);
 
   const setupFirstAdmin = useCallback(
     async (login: string, password: string, displayName?: string) => {
       setError(null);
       setNotice(null);
-      const cleanLogin = login.trim();
-      if (cleanLogin.length < 2) {
-        setError('Login musi mieć co najmniej 2 znaki.');
-        return;
-      }
-      if (password.length < 4) {
-        setError('Hasło musi mieć co najmniej 4 znaki.');
-        return;
-      }
       setLoading(true);
       try {
-        const res = await setupLocalAdmin({ login: cleanLogin, password, displayName });
-        if (!res.ok) {
-          setError(res.error);
-          return;
-        }
-        finishLocalSession(res.data.user);
-      } finally {
-        setLoading(false);
-      }
+        const res = await runSetupFirstAdmin(login, password, displayName);
+        if (!res.ok) { setError(res.error); return; }
+        finishLocalSession(res.user);
+      } finally { setLoading(false); }
     },
     [finishLocalSession],
   );
@@ -131,60 +232,35 @@ export function useAuth() {
     async (login: string, password: string) => {
       setError(null);
       setNotice(null);
-      const cleanLogin = login.trim();
-      if (!cleanLogin || !password) {
-        setError('Wpisz login oraz hasło.');
-        return;
-      }
       setLoading(true);
       try {
-        const res = await loginLocalUser({ login: cleanLogin, password });
-        if (!res.ok) {
-          setError(res.error);
-          return;
-        }
-        finishLocalSession(res.data.user);
-      } finally {
-        setLoading(false);
-      }
+        const res = await runSignInLocal(login, password);
+        if (!res.ok) { setError(res.error); return; }
+        finishLocalSession(res.user);
+      } finally { setLoading(false); }
     },
     [finishLocalSession],
   );
 
-  const registerLocal = useCallback(
-    async (login: string, password: string, displayName?: string): Promise<boolean> => {
-      setError(null);
-      setNotice(null);
-      const cleanLogin = login.trim();
-      if (cleanLogin.length < 2) {
-        setError('Login musi mieć co najmniej 2 znaki.');
-        return false;
-      }
-      if (password.length < 4) {
-        setError('Hasło musi mieć co najmniej 4 znaki.');
-        return false;
-      }
-      setLoading(true);
-      try {
-        const res = await registerLocalUser({ login: cleanLogin, password, displayName });
-        if (!res.ok) {
-          setError(res.error);
-          return false;
-        }
-        setNotice(res.data.message);
-        return true;
-      } finally {
-        setLoading(false);
-      }
-    },
-    [],
-  );
+  const registerLocal = useCallback(async (login: string, password: string, displayName?: string): Promise<boolean> => {
+    setError(null);
+    setNotice(null);
+    setLoading(true);
+    try {
+      const res = await runRegisterLocal(login, password, displayName);
+      if (!res.ok) { setError(res.error); return false; }
+      setNotice(res.message);
+      return true;
+    } finally { setLoading(false); }
+  }, []);
 
   const enterMockMode = useCallback(() => {
     if (!isMockModeAllowed()) {
       setError('Tryb podglądu lokalnego jest wyłączony w kompilacji produkcyjnej.');
       return;
     }
+    localOrMockRef.current = true;
+    stopAccessListener();
     const mockUser: AuthenticatedUser = {
       uid: 'mock-operator-1',
       email: 'podglad@lokalny.wms',
@@ -194,46 +270,49 @@ export function useAuth() {
       emailVerified: true,
       authProvider: 'MOCK',
     };
-    try {
-      localStorage.setItem(MOCK_SESSION_KEY, JSON.stringify(mockUser));
-    } catch {
-      // ignore
-    }
+    try { localStorage.setItem(MOCK_SESSION_KEY, JSON.stringify(mockUser)); } catch { /* ignore */ }
     setRepositoryAuthProvider('MOCK');
     resetWmsRepository();
     resetConnectionCheck();
+    setPendingAccess(null);
     setDeactivated(false);
     setUser(mockUser);
     setError(null);
     setNotice(null);
-  }, []);
+  }, [stopAccessListener]);
+
+  const recheckAccess = useCallback(async () => {
+    const fbUser = activeFbUserRef.current ?? getFirebaseBundle()?.auth.currentUser ?? null;
+    if (fbUser) await applyFirebaseUser(fbUser);
+  }, [applyFirebaseUser]);
 
   const logout = useCallback(async () => {
+    const currentFb = activeFbUserRef.current ?? getFirebaseBundle()?.auth.currentUser ?? null;
+    stopAccessListener();
+    if (currentFb && user?.authProvider === 'FIREBASE') {
+      await removeOwnPresence(currentFb.uid);
+      await signOutFirebase();
+    }
+    localOrMockRef.current = false;
+    activeFbUserRef.current = null;
     setLocalAuthToken(null);
     setError(null);
     setNotice(null);
-    try {
-      localStorage.removeItem(MOCK_SESSION_KEY);
-    } catch {
-      // ignore
-    }
+    try { localStorage.removeItem(MOCK_SESSION_KEY); } catch { /* ignore */ }
     resetConnectionCheck();
     resetWmsRepository();
+    setPendingAccess(null);
     setDeactivated(false);
     setUser(null);
     void loadStatus();
-  }, [loadStatus]);
+  }, [loadStatus, stopAccessListener, user?.authProvider]);
 
   const switchMockRole = useCallback((nextRole: UserRole) => {
     if (!isMockModeAllowed()) return;
     setUser((prev) => {
       if (!prev || !prev.isMock) return prev;
       const next: AuthenticatedUser = { ...prev, role: nextRole };
-      try {
-        localStorage.setItem(MOCK_SESSION_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      try { localStorage.setItem(MOCK_SESSION_KEY, JSON.stringify(next)); } catch { /* ignore */ }
       return next;
     });
   }, []);
@@ -242,23 +321,22 @@ export function useAuth() {
     user,
     deactivated,
     pendingAccess,
-    checkingAccess: false,
+    checkingAccess,
     needsSetup,
     statusLoading,
     loading,
     error,
     notice,
     isMockAllowed: mockAllowed,
+    firebaseConfigured,
+    signInGoogle,
     setupFirstAdmin,
     signInLocal,
     registerLocal,
     enterMockMode,
-    recheckAccess: async () => undefined,
+    recheckAccess,
     switchMockRole,
     logout,
-    clearError: () => {
-      setError(null);
-      setNotice(null);
-    },
+    clearError: () => { setError(null); setNotice(null); },
   };
 }

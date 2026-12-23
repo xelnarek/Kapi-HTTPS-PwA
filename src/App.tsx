@@ -24,9 +24,9 @@ import { useZebraState } from './features/zebra/useZebraState';
 import { useHidScanner } from './hooks/useHidScanner';
 import { usePackageHandlers } from './hooks/usePackageHandlers';
 import { usePwaAndVoice } from './hooks/usePwaAndVoice';
+import { useRepoSync } from './hooks/useRepoSync';
 import { computeGlobalDashboardSummary } from './services/gateSelectors';
-import { getWmsRepository } from './services/repository';
-import { syncEngine } from './sync/syncEngine';
+import { getWmsRepository, type GateStateSnapshot } from './services/repository';
 import type {
   Department,
   GlobalTab,
@@ -56,7 +56,10 @@ import { parseAwbInput } from './utils/awbValidator';
 
 export default function App() {
   const auth = useAuth();
-  const repo = useMemo(() => getWmsRepository(), [auth.user?.uid, auth.user?.isMock]);
+  const repo = useMemo(
+    () => getWmsRepository(),
+    [auth.user?.uid, auth.user?.isMock, auth.user?.authProvider],
+  );
 
   const [department, setDepartment] = useState<Department>('PACZKI');
   const [paczkiTab, setPaczkiTab] = useState<PaczkiTab>('SKANUJ');
@@ -133,54 +136,27 @@ export default function App() {
     }
   }, [auth]);
 
-  useEffect(() => {
-    if (!auth.user) return;
-    let active = true;
-    void repo.init().then(() => {
-      if (active) repo.setActiveDepartment(department);
-    });
+  const handleGateData = useCallback((data: GateStateSnapshot) => {
+      setDeliveries(data.deliveries);
+      setUnits(data.units);
+      setDispatches(data.dispatches);
+      setDispatchUnits(data.dispatchUnits);
+      setReopenHistory(data.reopenHistory);
+      setPhotos(data.photos);
+      setLocalPhotos(data.localPhotos);
+      setDrivers(data.drivers);
+    setGateAudit(data.gateAudit);
+  }, []);
 
-    const unsubRepo = repo.subscribe({
-      onPackages: setPackages,
-      onAtypicalRecords: setAtypicalRecords,
-      onGateData: (data) => {
-        setDeliveries(data.deliveries);
-        setUnits(data.units);
-        setDispatches(data.dispatches);
-        setDispatchUnits(data.dispatchUnits);
-        setReopenHistory(data.reopenHistory);
-        setPhotos(data.photos);
-        setLocalPhotos(data.localPhotos);
-        setDrivers(data.drivers);
-        setGateAudit(data.gateAudit);
-      },
-    });
-    const unsubSync = syncEngine.subscribe(setSyncSnap);
-
-    const onVisibility = () => {
-      repo.setVisibilityPaused(document.hidden);
-      if (!document.hidden) void syncEngine.flush();
-    };
-    const onOnline = () => void syncEngine.flush();
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('online', onOnline);
-
-    return () => {
-      active = false;
-      unsubRepo();
-      unsubSync();
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('online', onOnline);
-    };
-  }, [auth.user, repo]);
-
-  useEffect(() => {
-    repo.setActiveDepartment(department);
-  }, [department, repo]);
-
-  useEffect(() => {
-    if (auth.user) repo.setUserRole?.(auth.user.role);
-  }, [auth.user, repo]);
+  useRepoSync({
+    user: auth.user,
+    repo,
+    department,
+    onPackages: setPackages,
+    onAtypicalRecords: setAtypicalRecords,
+    onGateData: handleGateData,
+    onSyncSnap: setSyncSnap,
+  });
 
   const globalSummary = useMemo(
     () => computeGlobalDashboardSummary({ deliveries, units, dispatches, photos, localPhotos }),
@@ -229,12 +205,14 @@ export default function App() {
     return (
       <LoginScreen
         selectedDepartment={department}
+        firebaseConfigured={auth.firebaseConfigured}
         needsSetup={auth.needsSetup}
         statusLoading={auth.statusLoading}
         loading={auth.loading}
         error={auth.error}
         notice={auth.notice}
         onSelectDepartment={setDepartment}
+        onGoogleLogin={() => void auth.signInGoogle()}
         onSetupAdmin={(login, pass, name) => void auth.setupFirstAdmin(login, pass, name)}
         onLogin={(login, pass) => void auth.signInLocal(login, pass)}
         onRegister={(login, pass, name) => auth.registerLocal(login, pass, name)}

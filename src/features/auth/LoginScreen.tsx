@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Box,
   CheckCircle2,
+  Cloud,
   Globe2,
   IdCard,
   KeyRound,
@@ -15,12 +16,14 @@ import type { Department } from '../../types/auth';
 
 interface LoginScreenProps {
   selectedDepartment: Department;
+  firebaseConfigured: boolean;
   needsSetup: boolean;
   statusLoading: boolean;
   loading: boolean;
   error: string | null;
   notice: string | null;
   onSelectDepartment: (dept: Department) => void;
+  onGoogleLogin: () => void;
   onSetupAdmin: (login: string, pass: string, displayName?: string) => void;
   onLogin: (login: string, pass: string) => void;
   onRegister: (login: string, pass: string, displayName?: string) => Promise<boolean>;
@@ -29,17 +32,22 @@ interface LoginScreenProps {
 
 export function LoginScreen({
   selectedDepartment,
+  firebaseConfigured,
   needsSetup,
   statusLoading,
   loading,
   error,
   notice,
   onSelectDepartment,
+  onGoogleLogin,
   onSetupAdmin,
   onLogin,
   onRegister,
   onClearMessages,
 }: LoginScreenProps) {
+  const [authTab, setAuthTab] = useState<'CLOUD' | 'LOCAL'>(
+    firebaseConfigured ? 'CLOUD' : 'LOCAL',
+  );
   const [login, setLogin] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -47,6 +55,10 @@ export function LoginScreen({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (authTab === 'CLOUD' && firebaseConfigured) {
+      onGoogleLogin();
+      return;
+    }
     if (needsSetup) {
       onSetupAdmin(login, password, displayName);
       return;
@@ -126,6 +138,45 @@ export function LoginScreen({
             </div>
           </div>
 
+          {firebaseConfigured && (
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#0F1318] border border-[#26303D] p-1" role="tablist" aria-label="Tryb logowania">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authTab === 'CLOUD'}
+                onClick={() => {
+                  setAuthTab('CLOUD');
+                  onClearMessages();
+                }}
+                className={`min-h-[38px] px-2 rounded-lg text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  authTab === 'CLOUD'
+                    ? 'bg-[#1B222C] text-[#E3E8EF] border border-[#6B9EC8]/60'
+                    : 'text-[#8896AA] hover:text-[#E3E8EF]'
+                }`}
+              >
+                <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Chmura (Google)</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authTab === 'LOCAL'}
+                onClick={() => {
+                  setAuthTab('LOCAL');
+                  onClearMessages();
+                }}
+                className={`min-h-[38px] px-2 rounded-lg text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  authTab === 'LOCAL'
+                    ? 'bg-[#1B222C] text-[#E3E8EF] border border-[#6B9EC8]/60'
+                    : 'text-[#8896AA] hover:text-[#E3E8EF]'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Lokalny (Hasło)</span>
+              </button>
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -146,7 +197,21 @@ export function LoginScreen({
             </div>
           )}
 
-          {statusLoading ? (
+          {authTab === 'CLOUD' && firebaseConfigured ? (
+            <div className="space-y-3 pt-2 border-t border-[#26303D]">
+              <p className="text-[12px] text-[#97A3B4] leading-snug">
+                Wspólna baza <strong className="text-[#E3E8EF]">Firebase Firestore</strong> z nasłuchem na żywo między wieloma telefonami i komputerami. Nowi operatorzy pojawiają się automatycznie w zakładce <strong className="text-[#E3E8EF]">ZESPÓŁ</strong> do zatwierdzenia.
+              </p>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full min-h-[46px] px-4 rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-60 text-[#0B0E12] text-[14px] font-bold flex items-center justify-center gap-2 transition-colors"
+              >
+                <Cloud className="w-4 h-4" aria-hidden="true" />
+                <span>{loading ? 'Łączenie z Google...' : 'Zaloguj się przez Google'}</span>
+              </button>
+            </div>
+          ) : statusLoading ? (
             <div className="py-6 text-center text-[13px] text-[#8896AA]">
               Sprawdzam konfigurację logowania...
             </div>
@@ -158,7 +223,7 @@ export function LoginScreen({
                     Pierwsze uruchomienie — konto Administratora
                   </div>
                   <p className="text-[12px] text-[#97A3B4] leading-snug">
-                    Ustaw własny login i hasło administratora. Po utworzeniu formularz konfiguracji zostanie trwale zablokowany. Przed udostępnieniem aplikacji innym osobom ustaw silniejsze hasło.
+                    Ustaw własny login i hasło administratora. Po utworzeniu formularz konfiguracji zostanie trwale zablokowany.
                   </p>
                 </div>
               ) : (
@@ -270,7 +335,11 @@ export function LoginScreen({
 
           <div className="pt-3 border-t border-[#26303D] flex items-center gap-2 text-[12px] text-[#8896AA]">
             <ShieldCheck className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-            <span>Logowanie bez Google. Administrator zatwierdza i blokuje konta w zakładce ZESPÓŁ.</span>
+            <span>
+              {authTab === 'CLOUD' && firebaseConfigured
+                ? 'Dane szyfrowane w chmurze Firestore. Administrator zarządza dostępem w zakładce ZESPÓŁ.'
+                : 'Tryb lokalny (dane na tym urządzeniu). Administrator zatwierdza i blokuje konta w zakładce ZESPÓŁ.'}
+            </span>
           </div>
         </form>
       </div>
