@@ -45,9 +45,34 @@ export function usePwaAndVoice(onNotify: (kind: 'info', text: string) => void) {
   const applyOrCheckUpdate = () => {
     if (swUpdateRef.current && updateAvailable) {
       void swUpdateRef.current();
-    } else {
-      onNotify('info', 'Sprawdzono dostępność aktualizacji PWA.');
+      return;
     }
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      onNotify('info', 'Ta przeglądarka nie obsługuje aktualizacji PWA.');
+      return;
+    }
+    if (!navigator.onLine) {
+      onNotify('info', 'Brak sieci — sprawdzę aktualizację po powrocie połączenia.');
+      return;
+    }
+    void navigator.serviceWorker
+      .getRegistration()
+      .then(async (reg) => {
+        if (!reg) {
+          onNotify('info', 'Service Worker nie jest aktywny w tym trybie podglądu.');
+          return;
+        }
+        await reg.update();
+        if (reg.waiting) {
+          setUpdateAvailable(true);
+          onNotify('info', 'Znaleziono nową wersję aplikacji — kliknij „Odśwież”.');
+        } else {
+          onNotify('info', 'Masz aktualną wersję aplikacji.');
+        }
+      })
+      .catch(() => {
+        onNotify('info', 'Nie udało się teraz sprawdzić aktualizacji PWA.');
+      });
   };
 
   return { ttsMuted, plVoiceOk, updateAvailable, toggleTts, applyOrCheckUpdate };

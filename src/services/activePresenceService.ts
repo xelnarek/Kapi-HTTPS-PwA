@@ -100,7 +100,11 @@ export function startActivePresenceHeartbeat(
       void upsertOwnPresence(uid, role, displayName);
     }
   };
+  const onOnline = () => {
+    void upsertOwnPresence(uid, role, displayName);
+  };
   document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('online', onOnline);
 
   const timer = window.setInterval(() => {
     if (!document.hidden) {
@@ -110,6 +114,7 @@ export function startActivePresenceHeartbeat(
 
   return () => {
     document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('online', onOnline);
     window.clearInterval(timer);
   };
 }

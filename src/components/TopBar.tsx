@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   Sliders,
 } from 'lucide-react';
+import { SyncStatusPopover } from './SyncStatusPopover';
 import type { ConnectionState } from '../types/sync';
 import type { Department } from '../types/auth';
 
@@ -28,6 +29,9 @@ interface TopBarProps {
   connection: ConnectionState;
   pendingCount: number;
   deadLetterCount: number;
+  conflictCount?: number;
+  pausedForAuth?: boolean;
+  lastSyncAt?: number | null;
   printerConnected: boolean;
   printerQueuedCount?: number;
   printerHasError?: boolean;
@@ -35,6 +39,7 @@ interface TopBarProps {
   hidEnabled?: boolean;
   department: Department;
   hasPlVoice: boolean;
+  onSyncNow?: () => void;
   onToggleTts: () => void;
   onToggleHid?: () => void;
   onOpenVoiceSettings?: () => void;
@@ -52,6 +57,9 @@ export function TopBar({
   connection,
   pendingCount,
   deadLetterCount,
+  conflictCount = 0,
+  pausedForAuth = false,
+  lastSyncAt = null,
   printerConnected,
   printerQueuedCount = 0,
   printerHasError = false,
@@ -59,6 +67,7 @@ export function TopBar({
   hidEnabled = false,
   department,
   hasPlVoice,
+  onSyncNow,
   onToggleTts,
   onToggleHid,
   onOpenVoiceSettings,
@@ -69,6 +78,7 @@ export function TopBar({
   onLogout,
 }: TopBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
 
@@ -136,25 +146,48 @@ export function TopBar({
 
         {/* Prawa strefa */}
         <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={deadLetterCount > 0 ? onOpenDeadLetters : undefined}
-            className="min-h-[44px] px-1.5 sm:px-2 flex items-center gap-1.5 rounded-lg hover:bg-[#1B222C] transition-colors whitespace-nowrap shrink-0"
-            aria-label={`Status połączenia: ${badgeLabel}${pendingCount > 0 ? `, w kolejce ${pendingCount}` : ''}`}
-          >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${statusColor}`} aria-hidden="true" />
-            <span className={`text-[12px] font-semibold font-mono tabular-nums ${statusTextColor}`}>
-              {badgeLabel}
-            </span>
-            {pendingCount > 0 && (
-              <span className="text-[12px] font-mono tabular-nums text-[#97A3B4]">
-                {pendingCount}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setSyncOpen((v) => !v);
+              }}
+              aria-expanded={syncOpen}
+              className="min-h-[44px] px-1.5 sm:px-2 flex items-center gap-1.5 rounded-lg hover:bg-[#1B222C] transition-colors whitespace-nowrap shrink-0"
+              aria-label={`Status połączenia: ${badgeLabel}${pendingCount > 0 ? `, w kolejce ${pendingCount}` : ''}`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${statusColor} ${connection === 'SYNC' ? 'animate-pulse' : ''}`}
+                aria-hidden="true"
+              />
+              <span className={`text-[12px] font-semibold font-mono tabular-nums ${statusTextColor}`}>
+                {badgeLabel}
               </span>
-            )}
-            {deadLetterCount > 0 && (
-              <AlertTriangle className="w-3.5 h-3.5 text-[#E06C6C]" aria-hidden="true" />
-            )}
-          </button>
+              {pendingCount > 0 && (
+                <span className="text-[12px] font-mono tabular-nums text-[#97A3B4]">
+                  {pendingCount}
+                </span>
+              )}
+              {deadLetterCount > 0 && (
+                <AlertTriangle className="w-3.5 h-3.5 text-[#E06C6C]" aria-hidden="true" />
+              )}
+            </button>
+            <SyncStatusPopover
+              open={syncOpen}
+              repoMode={repoMode}
+              statusLabel={badgeLabel}
+              connection={connection}
+              pendingCount={pendingCount}
+              deadLetterCount={deadLetterCount}
+              conflictCount={conflictCount}
+              pausedForAuth={pausedForAuth}
+              lastSyncAt={lastSyncAt}
+              onSyncNow={() => onSyncNow?.()}
+              onOpenDeadLetters={onOpenDeadLetters}
+              onClose={() => setSyncOpen(false)}
+            />
+          </div>
 
           <button
             type="button"

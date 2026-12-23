@@ -49,9 +49,17 @@ export function useRepoSync({
       repo.setVisibilityPaused(document.hidden);
       if (!document.hidden) void syncEngine.flush();
     };
-    const onOnline = () => void syncEngine.flush();
+    const onOnline = () => {
+      syncEngine.notifyNetworkChange();
+      void syncEngine.handleReconnect();
+      void repo.refreshGateData?.();
+    };
+    const onOffline = () => {
+      syncEngine.notifyNetworkChange();
+    };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
 
     return () => {
       active = false;
@@ -59,6 +67,7 @@ export function useRepoSync({
       unsubSync();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
   }, [uid, repo, onPackages, onAtypicalRecords, onGateData, onSyncSnap]);
 

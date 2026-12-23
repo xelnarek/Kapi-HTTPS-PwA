@@ -151,6 +151,11 @@ export function AppOverlays({
         items={deadLetters}
         onClose={() => setDeadLettersOpen(false)}
         onRetry={(id) => void syncEngine.retryDeadLetter(id)}
+        onRetryAll={() => {
+          void syncEngine.retryAllDeadLetters().then((count) => {
+            if (count > 0) onNotifyByTone(`Ponowiono wysyłkę ${count} wpisów z kolejki.`, 'info');
+          });
+        }}
         onCancel={(id) => void syncEngine.cancelDeadLetter(id)}
       />
       <ConflictDialog

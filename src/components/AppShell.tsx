@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CloudOff, RefreshCw } from 'lucide-react';
 import type { Department, GlobalTab, PaczkiTab } from '../types/auth';
 import type { ConnectionState } from '../types/sync';
 import { TopBar } from './TopBar';
@@ -16,6 +16,9 @@ interface AppShellProps {
   connection: ConnectionState;
   pendingCount: number;
   deadLetterCount: number;
+  conflictCount?: number;
+  pausedForAuth?: boolean;
+  lastSyncAt?: number | null;
   quotaExceeded: boolean;
   updateAvailable: boolean;
   printerConnected: boolean;
@@ -24,6 +27,7 @@ interface AppShellProps {
   ttsMuted: boolean;
   hidEnabled?: boolean;
   hasPlVoice: boolean;
+  onSyncNow?: () => void;
   onSelectPaczkiTab: (tab: PaczkiTab) => void;
   onSelectGlobalTab: (tab: GlobalTab) => void;
   onToggleTts: () => void;
@@ -48,6 +52,9 @@ export function AppShell({
   connection,
   pendingCount,
   deadLetterCount,
+  conflictCount = 0,
+  pausedForAuth = false,
+  lastSyncAt = null,
   quotaExceeded,
   updateAvailable,
   printerConnected,
@@ -56,6 +63,7 @@ export function AppShell({
   ttsMuted,
   hidEnabled,
   hasPlVoice,
+  onSyncNow,
   onSelectPaczkiTab,
   onSelectGlobalTab,
   onToggleTts,
@@ -78,6 +86,9 @@ export function AppShell({
         connection={connection}
         pendingCount={pendingCount}
         deadLetterCount={deadLetterCount}
+        conflictCount={conflictCount}
+        pausedForAuth={pausedForAuth}
+        lastSyncAt={lastSyncAt}
         printerConnected={printerConnected}
         printerQueuedCount={printerQueuedCount}
         printerHasError={printerHasError}
@@ -85,6 +96,7 @@ export function AppShell({
         hidEnabled={hidEnabled}
         department={department}
         hasPlVoice={hasPlVoice}
+        onSyncNow={onSyncNow}
         onToggleTts={onToggleTts}
         onToggleHid={onToggleHid}
         onOpenVoiceSettings={onOpenVoiceSettings}
@@ -94,6 +106,43 @@ export function AppShell({
         onOpenDeadLetters={onOpenDeadLetters}
         onLogout={onLogout}
       />
+
+      {(connection === 'OFFLINE' || (connection === 'SYNC' && pendingCount > 0)) && (
+        <div
+          role="status"
+          className={`no-print border-b px-3 py-2 text-[12px] text-[#E3E8EF] ${
+            connection === 'OFFLINE'
+              ? 'bg-[#E06C6C]/12 border-[#E06C6C]/35'
+              : 'bg-[#D6983A]/10 border-[#D6983A]/35'
+          }`}
+        >
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {connection === 'OFFLINE' ? (
+                <CloudOff className="w-4 h-4 text-[#E06C6C] shrink-0" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="w-4 h-4 text-[#D6983A] animate-spin shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">
+                {connection === 'OFFLINE'
+                  ? pausedForAuth
+                    ? 'Kolejka wstrzymana — odśwież sesję, aby wysłać zmiany.'
+                    : `Tryb offline — zapisuję lokalnie.${pendingCount > 0 ? ` W kolejce: ${pendingCount} (auto-wysyłka po powrocie sieci).` : ''}`
+                  : `Synchronizacja kolejki offline (${pendingCount})…`}
+              </span>
+            </div>
+            {connection === 'OFFLINE' && onSyncNow && (
+              <button
+                type="button"
+                onClick={onSyncNow}
+                className="min-h-[32px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] hover:border-[#6B9EC8] text-[11px] font-semibold text-[#E3E8EF] whitespace-nowrap shrink-0"
+              >
+                Ponów
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {quotaExceeded && (
         <div

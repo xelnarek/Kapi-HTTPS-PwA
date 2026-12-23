@@ -27,6 +27,7 @@ import { usePwaAndVoice } from './hooks/usePwaAndVoice';
 import { useRepoSync } from './hooks/useRepoSync';
 import { computeGlobalDashboardSummary } from './services/gateSelectors';
 import { getWmsRepository, type GateStateSnapshot } from './services/repository';
+import { syncEngine } from './sync/syncEngine';
 import type {
   Department,
   GlobalTab,
@@ -242,6 +243,9 @@ export default function App() {
         connection={syncSnap.connection}
         pendingCount={syncSnap.pendingCount}
         deadLetterCount={syncSnap.deadLetterCount}
+        conflictCount={syncSnap.conflictCount}
+        pausedForAuth={syncSnap.pausedForAuth}
+        lastSyncAt={syncSnap.lastSyncAt}
         quotaExceeded={syncSnap.quotaExceeded}
         updateAvailable={pwa.updateAvailable}
         printerConnected={zebra.bridgeOnline}
@@ -250,6 +254,16 @@ export default function App() {
         ttsMuted={pwa.ttsMuted}
         hidEnabled={hidEnabled}
         hasPlVoice={pwa.plVoiceOk}
+        onSyncNow={() => {
+          void syncEngine.forceFlush().then(() => {
+            notify(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'warn' : 'info',
+              typeof navigator !== 'undefined' && !navigator.onLine
+                ? 'Brak połączenia z siecią — zmiany czekają w kolejce offline.'
+                : 'Zakończono sprawdzanie i wysyłkę kolejki.',
+            );
+          });
+        }}
         onSelectPaczkiTab={setPaczkiTab}
         onSelectGlobalTab={setGlobalTab}
         onToggleTts={pwa.toggleTts}

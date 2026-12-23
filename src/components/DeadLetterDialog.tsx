@@ -7,6 +7,7 @@ interface DeadLetterDialogProps {
   items: readonly SyncOutboxItem[];
   onClose: () => void;
   onRetry: (id: number) => void;
+  onRetryAll?: () => void;
   onCancel: (id: number) => void;
 }
 
@@ -15,6 +16,7 @@ export function DeadLetterDialog({
   items,
   onClose,
   onRetry,
+  onRetryAll,
   onCancel,
 }: DeadLetterDialogProps) {
   if (!open) return null;
@@ -43,6 +45,17 @@ export function DeadLetterDialog({
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
+
+        {items.length > 1 && onRetryAll && (
+          <button
+            type="button"
+            onClick={onRetryAll}
+            className="w-full min-h-[40px] px-3 rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] text-[#0B0E12] text-[12px] font-semibold flex items-center justify-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Ponów wszystkie ({items.length})</span>
+          </button>
+        )}
 
         {items.length === 0 ? (
           <p className="text-[13px] text-[#97A3B4] py-4 text-center">

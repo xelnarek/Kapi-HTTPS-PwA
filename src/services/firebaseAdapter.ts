@@ -71,6 +71,7 @@ export class FirebaseAdapter implements WmsRepository {
   private activeRole: UserRole = UserRole.WAREHOUSE;
   private pausedByVisibility = false;
   private lastUndoId: string | null = null;
+  private emitTimer: ReturnType<typeof setTimeout> | null = null;
 
   async init(): Promise<void> {
     const bundle = getFirebaseBundle();
@@ -339,6 +340,10 @@ export class FirebaseAdapter implements WmsRepository {
   }
 
   dispose(): void {
+    if (this.emitTimer) {
+      clearTimeout(this.emitTimer);
+      this.emitTimer = null;
+    }
     this.stopListeners();
     this.listeners.clear();
   }
@@ -354,8 +359,18 @@ export class FirebaseAdapter implements WmsRepository {
     this.activeUnsubscribes = startFirebaseListeners(
       this.activeDepartment,
       this.activeRole,
-      () => this.emitAllFromLocal(),
+      () => this.scheduleEmitFromListeners(),
     );
+  }
+
+  private scheduleEmitFromListeners(): Promise<void> {
+    if (this.emitTimer) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.emitTimer = setTimeout(() => {
+        this.emitTimer = null;
+        void this.emitAllFromLocal().finally(resolve);
+      }, 40);
+    });
   }
 
   private async emitTo(targets: Iterable<RepositoryStateListener>): Promise<void> {
@@ -363,6 +378,10 @@ export class FirebaseAdapter implements WmsRepository {
   }
 
   private async emitAllFromLocal(): Promise<void> {
+    if (this.emitTimer) {
+      clearTimeout(this.emitTimer);
+      this.emitTimer = null;
+    }
     await this.emitTo(this.listeners);
   }
 }

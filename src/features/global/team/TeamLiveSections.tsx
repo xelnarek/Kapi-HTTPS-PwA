@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Radio, UserCheck, UserX } from 'lucide-react';
 import { getRoleLabel, UserRole } from '../../../config/roles';
 import type { ActivePresenceEntry } from '../../../services/activePresenceService';
@@ -10,10 +10,11 @@ const ALL_ROLES: UserRole[] = [
   UserRole.OFFICE,
   UserRole.WAREHOUSE,
 ];
+const LIVE_ONLINE_WINDOW_MS = 3 * 60_000;
 
-function formatLastSeen(ts: number): string {
+function formatLastSeen(ts: number, nowMs: number): string {
   if (!ts) return '—';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
   if (diffSec < 60) return 'teraz';
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin} min temu`;
@@ -21,7 +22,17 @@ function formatLastSeen(ts: number): string {
 }
 
 export function OnlineDevicesPanel({ entries }: { entries: ActivePresenceEntry[] }) {
-  const onlineCount = entries.filter((e) => e.isOnline).length;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const enriched = entries.map((e) => ({
+    ...e,
+    liveOnline: e.isOnline && nowMs - e.lastActiveAt <= LIVE_ONLINE_WINDOW_MS,
+  }));
+  const onlineCount = enriched.filter((e) => e.liveOnline).length;
   return (
     <section className="rounded-xl bg-[#141920] border border-[#26303D] p-3.5 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -33,11 +44,11 @@ export function OnlineDevicesPanel({ entries }: { entries: ActivePresenceEntry[]
           {onlineCount} online
         </span>
       </div>
-      {entries.length === 0 ? (
+      {enriched.length === 0 ? (
         <div className="text-[12px] text-[#8896AA]">Brak innych aktywnych sesji w tej chwili.</div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {entries.map((e) => (
+          {enriched.map((e) => (
             <div
               key={e.docId}
               className="rounded-lg bg-[#0F1318] border border-[#26303D] px-2.5 py-2 flex items-center justify-between gap-2"
@@ -57,11 +68,11 @@ export function OnlineDevicesPanel({ entries }: { entries: ActivePresenceEntry[]
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span
-                  className={`w-2 h-2 rounded-full ${e.isOnline ? 'bg-[#3BB273]' : 'bg-[#8896AA]'}`}
+                  className={`w-2 h-2 rounded-full ${e.liveOnline ? 'bg-[#3BB273]' : 'bg-[#8896AA]'}`}
                   aria-hidden="true"
                 />
                 <span className="text-[11px] text-[#97A3B4] tabular-nums">
-                  {formatLastSeen(e.lastActiveAt)}
+                  {formatLastSeen(e.lastActiveAt, nowMs)}
                 </span>
               </div>
             </div>

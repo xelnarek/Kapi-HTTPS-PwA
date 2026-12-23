@@ -1,6 +1,14 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, type Auth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import { getFirebaseEnv, isFirebaseConfigured, safeLog } from './env';
@@ -68,9 +76,22 @@ export function getFirebaseBundle(): FirebaseBundle | null {
   }
 
   const auth = getAuth(app);
-  const db = env.databaseId && env.databaseId !== '(default)'
-    ? getFirestore(app, env.databaseId)
-    : getFirestore(app);
+  const dbId = env.databaseId && env.databaseId !== '(default)' ? env.databaseId : undefined;
+  let db: Firestore;
+  try {
+    db = initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      dbId,
+    );
+  } catch (err) {
+    safeLog('warn', 'Używam domyślnej pamięci Firestore (fallback)', err);
+    db = dbId ? getFirestore(app, dbId) : getFirestore(app);
+  }
   const storage = getStorage(app);
 
   cachedBundle = { app, auth, db, storage, appCheck };

@@ -48,6 +48,8 @@ export interface SyncSnapshot {
   conflictCount: number;
   pausedForAuth: boolean;
   quotaExceeded: boolean;
+  isSyncing?: boolean;
+  online?: boolean;
   lastSyncAt: number | null;
   deadLetters: SyncOutboxItem[];
   conflicts: SyncConflictRecord[];
