@@ -44,7 +44,7 @@ jobs:
           if [[ -n "$VITE_FIREBASE_API_KEY" && -n "$VITE_FIREBASE_AUTH_DOMAIN" && -n "$VITE_FIREBASE_PROJECT_ID" && -n "$VITE_FIREBASE_APP_ID" ]]; then
             echo "Firebase config present: production build will use LIVE adapter."
           else
-            echo "::warning::Firebase secrets are incomplete or missing. The deployed PWA will use MOCK mode (local IndexedDB demo data)."
+            echo "::warning::Firebase CI secrets are incomplete. The PWA still loads its bundled firebase-applet-config.json; verify that this file points to the intended production Firebase project."
           fi
       - name: Security dependency audit (summary)
         run: npm audit --omit=dev --audit-level=high || true

@@ -1,0 +1,40 @@
+name: Verify Kapi HTTPS PWA and Firebase Functions
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-pwa:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install PWA dependencies
+        run: npm install
+      - name: Verify PWA, tests and build
+        run: npm run verify
+
+  verify-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Firebase Functions dependencies
+        working-directory: functions
+        run: npm install
+      - name: Build Firebase Functions
+        working-directory: functions
+        run: npm run build

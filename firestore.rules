@@ -46,37 +46,41 @@ service cloud.firestore {
         && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous';
     }
 
-    function isBootstrappedAdmin() {
+    function authSessionIsCurrent() {
       return request.auth != null
-        && isEmailVerified()
-        && hasClaim('email')
-        && request.auth.token.email is string
-        && (request.auth.token.email.lower() in ['xelnarek2@gmail.com', 'xelnarek@gmail.com']);
+        && (!exists(authDoc())
+          || get(authDoc()).data.get('sessionRevokedAt', 0) <= request.auth.token.auth_time);
+    }
+
+    function roleSessionIsCurrent() {
+      return request.auth != null
+        && (!exists(roleDoc())
+          || get(roleDoc()).data.get('sessionRevokedAt', 0) <= request.auth.token.auth_time);
     }
 
     function isAuthorized() {
-      return isBootstrappedAdmin()
-        || (
-          request.auth != null
-          && (
-            (isEmailVerified() && (isWarehouseClaim() || exists(authDoc())))
-            || (isAnonymousAuth() && exists(authDoc()))
-          )
-          && (!exists(authDoc()) || get(authDoc()).data.enabled != false)
-        );
+      return request.auth != null
+        && (
+          (isEmailVerified() && (isWarehouseClaim() || exists(authDoc())))
+          || (isAnonymousAuth() && exists(authDoc()))
+        )
+        && (!exists(authDoc()) || get(authDoc()).data.enabled != false)
+        && (!exists(roleDoc()) || get(roleDoc()).data.enabled != false)
+        && authSessionIsCurrent()
+        && roleSessionIsCurrent();
     }
 
     function hasRole(allowed) {
       return isAuthorized()
         && (
-          getRoleFromDoc() in allowed
-          || getRoleFromClaim() in allowed
-          || ('ADMIN' in allowed && isBootstrappedAdmin())
+          exists(roleDoc())
+            ? getRoleFromDoc() in allowed
+            : getRoleFromClaim() in allowed
         );
     }
 
     function isAdmin() {
-      return hasRole(['ADMIN']) || isBootstrappedAdmin();
+      return hasRole(['ADMIN']);
     }
 
     function isManagerOrAdmin() {
@@ -161,6 +165,7 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly([
           'uid',
+          'username',
           'displayName',
           'role',
           'enabled',
@@ -168,6 +173,9 @@ service cloud.firestore {
           'updatedByUid',
           'serverUpdatedAt',
           'schemaVersion',
+          'sessionRevokedAt',
+          'deletedAt',
+          'deletedByUid',
         ])
         && isValidRole(request.resource.data.role)
         && request.resource.data.enabled is bool
@@ -186,12 +194,16 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly([
           'uid',
+          'username',
           'role',
           'enabled',
           'updatedAt',
           'updatedByUid',
           'serverUpdatedAt',
           'schemaVersion',
+          'sessionRevokedAt',
+          'deletedAt',
+          'deletedByUid',
         ])
         && isValidRole(request.resource.data.role)
         && request.resource.data.enabled is bool
@@ -486,6 +498,11 @@ service cloud.firestore {
         && request.resource.data.reason.size() >= 8
         && hasNoAuditPii();
       allow update, delete: if false;
+    }
+
+    match /user_admin_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     match /booking_proposals/{proposalId} {

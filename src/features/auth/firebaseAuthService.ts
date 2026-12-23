@@ -11,10 +11,9 @@ import {
   onSnapshot,
   serverTimestamp,
   setDoc,
-  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { COLLECTIONS, SCHEMA_VERSION } from '../../config/constants';
+import { COLLECTIONS } from '../../config/constants';
 import { safeLog } from '../../config/env';
 import { getFirebaseBundle } from '../../config/firebase';
 import { UserRole } from '../../config/roles';
@@ -45,6 +44,7 @@ function mapFirebaseUser(
   return {
     uid: fbUser.uid,
     email,
+    login: email ? email.split('@')[0] : '',
     displayName: displayNameOverride || fbUser.displayName || fallbackName,
     role,
     isMock: false,
@@ -127,39 +127,6 @@ export async function signOutFirebase(): Promise<void> {
   }
 }
 
-async function trySelfBootstrapAdmin(fbUser: FirebaseUser): Promise<AuthenticatedUser | null> {
-  const bundle = getFirebaseBundle();
-  if (!bundle) return null;
-  const now = Date.now();
-  const displayName = (fbUser.displayName || fbUser.email?.split('@')[0] || 'Administrator').slice(0, 120);
-  const batch = writeBatch(bundle.db);
-  batch.set(doc(bundle.db, COLLECTIONS.AUTHORIZED_USERS, fbUser.uid), {
-    uid: fbUser.uid,
-    displayName,
-    role: UserRole.ADMIN,
-    enabled: true,
-    updatedAt: now,
-    updatedByUid: fbUser.uid,
-    serverUpdatedAt: serverTimestamp(),
-    schemaVersion: SCHEMA_VERSION,
-  });
-  batch.set(doc(bundle.db, COLLECTIONS.GATE_USER_ROLES, fbUser.uid), {
-    uid: fbUser.uid,
-    role: UserRole.ADMIN,
-    enabled: true,
-    updatedAt: now,
-    updatedByUid: fbUser.uid,
-    serverUpdatedAt: serverTimestamp(),
-    schemaVersion: SCHEMA_VERSION,
-  });
-  try {
-    await batch.commit();
-    return mapFirebaseUser(fbUser, UserRole.ADMIN, displayName);
-  } catch {
-    return null;
-  }
-}
-
 async function submitAccessRequest(
   fbUser: FirebaseUser,
   nickname?: string,
@@ -233,14 +200,6 @@ export async function resolveFirebaseUserAccess(
       return { kind: 'ACTIVE', user: mapFirebaseUser(fbUser, normalizeRole(roleData.role)) };
     }
 
-    // Automatyczne utworzenie pierwszego Administratora (dozwolone przez reguły tylko dla zweryfikowanego konta bootstrap)
-    if (!fbUser.isAnonymous) {
-      const bootstrapped = await trySelfBootstrapAdmin(fbUser);
-      if (bootstrapped) {
-        return { kind: 'ACTIVE', user: bootstrapped };
-      }
-    }
-
     // Dla pozostałych użytkowników i sesji anonimowych — automatyczne zgłoszenie prośby do zakładki ZESPÓŁ u Administratora
     const displayName = await submitAccessRequest(fbUser, nickname);
     return {
@@ -269,6 +228,7 @@ export function subscribeOwnFirebaseAccess(
     role?: UserRole;
     displayName?: string;
     updatedAt?: number;
+    sessionRevokedAt?: number;
   }) => void,
 ): Unsubscribe {
   const bundle = getFirebaseBundle();
@@ -279,11 +239,13 @@ export function subscribeOwnFirebaseAccess(
   let authRole: UserRole | null = null;
   let authDisplayName: string | undefined;
   let authUpdatedAt = 0;
+  let authSessionRevokedAt = 0;
 
   let roleExists = false;
   let roleEnabled = true;
   let roleValue: UserRole | null = null;
   let roleUpdatedAt = 0;
+  let roleSessionRevokedAt = 0;
 
   const emit = () => {
     if (!authExists && !roleExists) {
@@ -300,6 +262,7 @@ export function subscribeOwnFirebaseAccess(
       role: roleValue ?? authRole ?? UserRole.WAREHOUSE,
       displayName: authDisplayName,
       updatedAt: Math.max(authUpdatedAt, roleUpdatedAt),
+      sessionRevokedAt: Math.max(authSessionRevokedAt, roleSessionRevokedAt),
     });
   };
 
@@ -313,6 +276,7 @@ export function subscribeOwnFirebaseAccess(
         authRole = normalizeRole(d.role);
         authDisplayName = typeof d.displayName === 'string' ? d.displayName : undefined;
         authUpdatedAt = toMillis(d.updatedAt) ?? toMillis(d.serverUpdatedAt) ?? 0;
+        authSessionRevokedAt = typeof d.sessionRevokedAt === 'number' ? d.sessionRevokedAt : 0;
       }
       emit();
     },
@@ -328,6 +292,7 @@ export function subscribeOwnFirebaseAccess(
         roleEnabled = d.enabled !== false;
         roleValue = normalizeRole(d.role);
         roleUpdatedAt = toMillis(d.updatedAt) ?? toMillis(d.serverUpdatedAt) ?? 0;
+        roleSessionRevokedAt = typeof d.sessionRevokedAt === 'number' ? d.sessionRevokedAt : 0;
       }
       emit();
     },
