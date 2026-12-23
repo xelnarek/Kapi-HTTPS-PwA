@@ -281,7 +281,7 @@ export const setWmsUserPassword = onCall({ region: REGION }, async (request) => 
       authDoc.data()?.deletedAt || roleDoc.data()?.deletedAt) {
     throw new HttpsError('failed-precondition', 'Nie znaleziono aktywnego konta do zmiany hasła.');
   }
-  const revokedAt = Math.floor(Date.now() / 1000);
+  const revokedAt = Date.now();
   const patch = {
     sessionRevokedAt: revokedAt,
     updatedAt: Date.now(),
@@ -332,7 +332,7 @@ export const setWmsUserRole = onCall({ region: REGION }, async (request) => {
     if (wasAdmin && !(role === 'ADMIN' && enabled) && activeAdminIds(roleAdmins, authAdmins).size <= 1) {
       throw new HttpsError('failed-precondition', 'Nie można odebrać uprawnień ostatniemu Administratorowi.');
     }
-    const revokedAt = (!enabled || previousRole !== role) ? Math.floor(Date.now() / 1000) : undefined;
+    const revokedAt = (!enabled || previousRole !== role) ? Date.now() : undefined;
     const update: Record<string, unknown> = {
       uid: targetUid, role, enabled, updatedAt: Date.now(), updatedByUid: request.auth!.uid,
       serverUpdatedAt: FieldValue.serverTimestamp(), schemaVersion: SCHEMA_VERSION,
@@ -372,7 +372,7 @@ export const deleteWmsUser = onCall({ region: REGION }, async (request) => {
     if (wasAdmin && activeAdminIds(roleAdmins, authAdmins).size <= 1) throw new HttpsError('failed-precondition', 'Nie można usunąć ostatniego aktywnego Administratora.');
     const update = {
       uid: targetUid, enabled: false, deletedAt: FieldValue.serverTimestamp(), deletedByUid: request.auth!.uid,
-      sessionRevokedAt: Math.floor(Date.now() / 1000), updatedAt: Date.now(), updatedByUid: request.auth!.uid,
+      sessionRevokedAt: Date.now(), updatedAt: Date.now(), updatedByUid: request.auth!.uid,
       serverUpdatedAt: FieldValue.serverTimestamp(), schemaVersion: SCHEMA_VERSION,
     };
     transaction.set(guardRef, { revision: Number(guard.data()?.revision ?? 0) + 1, updatedAt: FieldValue.serverTimestamp(), updatedByUid: request.auth!.uid }, { merge: true });

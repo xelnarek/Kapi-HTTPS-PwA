@@ -49,13 +49,13 @@ service cloud.firestore {
     function authSessionIsCurrent() {
       return request.auth != null
         && (!exists(authDoc())
-          || get(authDoc()).data.get('sessionRevokedAt', 0) <= request.auth.token.auth_time);
+          || get(authDoc()).data.get('sessionRevokedAt', 0) < request.auth.token.auth_time * 1000);
     }
 
     function roleSessionIsCurrent() {
       return request.auth != null
         && (!exists(roleDoc())
-          || get(roleDoc()).data.get('sessionRevokedAt', 0) <= request.auth.token.auth_time);
+          || get(roleDoc()).data.get('sessionRevokedAt', 0) < request.auth.token.auth_time * 1000);
     }
 
     function isAuthorized() {

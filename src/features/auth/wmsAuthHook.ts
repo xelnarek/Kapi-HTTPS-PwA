@@ -94,7 +94,7 @@ export function useWmsAuth() {
         if (state.sessionRevokedAt) {
           void fbUser.getIdTokenResult().then((tokenResult) => {
             const authTime = Number(tokenResult.claims.auth_time ?? 0);
-            if (authTime > 0 && authTime <= state.sessionRevokedAt!) {
+            if (authTime > 0 && authTime * 1000 <= state.sessionRevokedAt!) {
               setUser(null);
               setDeactivated(false);
               setError('Administrator zmienił Twoje hasło lub uprawnienia. Zaloguj się ponownie.');

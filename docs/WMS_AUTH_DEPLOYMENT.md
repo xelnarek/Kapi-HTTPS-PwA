@@ -49,7 +49,7 @@ Po zalogowaniu jako ADMIN przejdź do Global → Zespół → Konta WMS. Adminis
 
 Usunięcie konta jest logiczne w dokumentach uprawnień i fizyczne w Firebase Authentication. Historia paczek, odpraw, wydań i audytów nie jest usuwana. Login pozostaje zarezerwowany w dokumentach historycznych, aby nie przypisać dawnych operacji nowemu pracownikowi.
 
-Po zmianie hasła/roli lub blokadzie funkcja ustawia sessionRevokedAt i unieważnia refresh tokens. Reguły Firestore odrzucają tokeny, których auth_time jest starszy lub równy znacznikowi cofnięcia sesji.
+Po zmianie hasła/roli lub blokadzie funkcja ustawia sessionRevokedAt w milisekundach i unieważnia refresh tokens. Reguły Firestore porównują auth_time (sekundy) × 1000 z tym znacznikiem i odrzucają wszystkie tokeny wystawione przed cofnięciem.
 
 ## GitHub Actions / Cloud Functions
 

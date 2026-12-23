@@ -211,6 +211,7 @@ export function TeamAuditLogPanel({ repoMode, userRole, onToast }: TeamAuditLogP
                 </span>
               </div>
               {entry.summary && <p className="text-[12px] text-[#97A3B4] leading-snug">{entry.summary}</p>}
+              {entry.actorLabel && <p className="text-[10px] text-[#738296]">Wykonał: {entry.actorLabel}</p>}
               {entry.entityKey && (
                 <div className="font-mono text-[11px] text-[#8896AA] truncate tabular-nums">
                   Obiekt: {entry.entityKey}
