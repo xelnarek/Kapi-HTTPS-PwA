@@ -29,20 +29,24 @@ async function startServer() {
   app.use(`${BASE_PATH}/api`, corsGuard);
 
   const localAuthRouter = createLocalAuthRouter();
+  const ocrRouter = createOcrRouter();
+  const mailRouter = createMailRouter();
+  const zebraBridgeRouter = createZebraBridgeRouter();
+  const controlTowerRouter = createControlTowerRouter();
 
   // API serwera WMS (logowanie login/hasło, OCR proxy Gemini, Mail IMAP/SMTP TLS, Zebra TCP 9100 bridge, Control Tower)
   app.use('/api/local-auth', localAuthRouter);
-  app.use('/api/ocr', createOcrRouter());
-  app.use('/api/mail', createMailRouter());
-  app.use('/api/zebra-local', createZebraBridgeRouter());
-  app.use('/api/tower', createControlTowerRouter());
+  app.use('/api/ocr', ocrRouter);
+  app.use('/api/mail', mailRouter);
+  app.use('/api/zebra-local', zebraBridgeRouter);
+  app.use('/api/tower', controlTowerRouter);
 
   // Obsługa prefiksu bazowego /Kapi-HTTPS-PwA/api/* z PWA
   app.use(`${BASE_PATH}/api/local-auth`, localAuthRouter);
-  app.use(`${BASE_PATH}/api/ocr`, createOcrRouter());
-  app.use(`${BASE_PATH}/api/mail`, createMailRouter());
-  app.use(`${BASE_PATH}/api/zebra-local`, createZebraBridgeRouter());
-  app.use(`${BASE_PATH}/api/tower`, createControlTowerRouter());
+  app.use(`${BASE_PATH}/api/ocr`, ocrRouter);
+  app.use(`${BASE_PATH}/api/mail`, mailRouter);
+  app.use(`${BASE_PATH}/api/zebra-local`, zebraBridgeRouter);
+  app.use(`${BASE_PATH}/api/tower`, controlTowerRouter);
 
   app.get(['/api/health', `${BASE_PATH}/api/health`], (_req, res) => {
     res.json({ ok: true, service: 'KapiKluska WMS Backend', isProd });
@@ -71,9 +75,16 @@ async function startServer() {
     });
   }
 
-  app.listen(port, '0.0.0.0', () => {
+  const server = app.listen(port, '0.0.0.0', () => {
     console.log(`[WMS Server] Nasłuchiwanie na http://0.0.0.0:${port}${BASE_PATH}/`);
   });
+
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 void startServer();
