@@ -150,6 +150,24 @@ test('CORS middleware allows xelnarek.github.io and rejects untrusted origins', 
     assert.equal(trusted.status, 200);
     assert.equal(trusted.headers.get('access-control-allow-origin'), 'https://xelnarek.github.io');
 
+    const cloudRunHost = 'ais-dev-example.europe-west3.run.app';
+    const sameOriginViaProxy = await fetch(`${base}/ping`, {
+      headers: {
+        Origin: `https://${cloudRunHost}`,
+        'X-Forwarded-Host': cloudRunHost,
+      },
+    });
+    assert.equal(sameOriginViaProxy.status, 200);
+    assert.equal(sameOriginViaProxy.headers.get('access-control-allow-origin'), `https://${cloudRunHost}`);
+
+    const sameOriginViaFetchSite = await fetch(`${base}/ping`, {
+      headers: {
+        Origin: 'https://ais-pre-example.europe-west3.run.app',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+    });
+    assert.equal(sameOriginViaFetchSite.status, 200);
+
     const untrusted = await fetch(`${base}/ping`, { headers: { Origin: 'https://evil.example.org' } });
     assert.equal(untrusted.status, 403);
   });

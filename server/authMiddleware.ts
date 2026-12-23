@@ -174,15 +174,46 @@ export function requireFirebaseAuth(allowedRoles?: readonly UserRole[]) {
 
 const BUILTIN_TRUSTED_ORIGINS = new Set(['https://xelnarek.github.io']);
 
+function normalizeOriginUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return `${parsed.protocol}//${parsed.host}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 export function checkTrustedOrigin(req: Request): boolean {
   const origin = req.header('origin');
   if (!origin) return true; // same-origin / server-to-server
   try {
     const parsed = new URL(origin);
     const normalizedOrigin = `${parsed.protocol}//${parsed.host}`.toLowerCase();
+    const parsedHost = parsed.host.toLowerCase();
     const h = parsed.hostname.toLowerCase();
     if (h === 'localhost' || h === '127.0.0.1') return true;
     if (BUILTIN_TRUSTED_ORIGINS.has(normalizedOrigin)) return true;
+
+    // Żądania same-origin kierowane przez proxy Cloud Run / AI Studio / własną domenę
+    const candidateHosts = [req.header('x-forwarded-host'), req.header('host')]
+      .flatMap((val) => (val ?? '').split(','))
+      .map((val) => val.trim().toLowerCase())
+      .filter(Boolean);
+    if (candidateHosts.includes(parsedHost)) return true;
+
+    // Jeśli proxy wewnętrzne nadpisało nagłówek Host, przeglądarka wysyła chroniony nagłówek Sec-Fetch-Site: same-origin
+    if ((req.header('sec-fetch-site') ?? '').trim().toLowerCase() === 'same-origin') {
+      return true;
+    }
+
+    // Adresy aplikacji wstrzykiwane środowiskowo (APP_URL / SHARED_APP_URL)
+    const envAppOrigins = [process.env.APP_URL, process.env.SHARED_APP_URL]
+      .map((val) => normalizeOriginUrl(val))
+      .filter((val): val is string => Boolean(val));
+    if (envAppOrigins.includes(normalizedOrigin)) return true;
+
     const extra = (process.env.CONTROL_TOWER_ALLOWED_ORIGINS ?? '')
       .split(',')
       .map((s) => s.trim().toLowerCase())
