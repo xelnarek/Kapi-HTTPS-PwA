@@ -58,7 +58,7 @@ export function ScanTargetBar({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onSelectStatus(st)}
-                className={`min-h-[40px] px-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-tight truncate transition-colors ${statusTone(st, active)}`}
+                className={`min-h-[40px] px-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-tight truncate transition-all duration-150 active:scale-[0.97] ${statusTone(st, active)}`}
               >
                 {STATUS_LABELS[st].toUpperCase()}
               </button>
@@ -80,9 +80,9 @@ export function ScanTargetBar({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onSelectSector(sec)}
-                className={`min-h-[38px] px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                className={`min-h-[38px] px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap transition-all duration-150 active:scale-[0.96] ${
                   active
-                    ? 'bg-[#1B222C] border-[#6B9EC8] text-[#E3E8EF]'
+                    ? 'bg-[#1B222C] border-[#6B9EC8] text-[#E3E8EF] shadow-[0_0_0_1px_rgba(107,158,200,0.25)]'
                     : 'bg-[#0F1318] border-[#26303D] text-[#8896AA] hover:text-[#E3E8EF]'
                 }`}
               >

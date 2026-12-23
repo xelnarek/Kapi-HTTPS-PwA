@@ -86,63 +86,67 @@ export function PaczkiTabRouter({
 }: PaczkiTabRouterProps) {
   if (activeTab === 'SKANUJ') {
     return (
-      <ScanTab
-        packages={packages}
-        onScanSubmit={onScanSubmit}
-        onUndoLast={onUndoLast}
-        onNotify={onNotify}
-      />
+      <div key="SKANUJ" className="scan-fade-in">
+        <ScanTab
+          packages={packages}
+          onScanSubmit={onScanSubmit}
+          onUndoLast={onUndoLast}
+          onNotify={onNotify}
+        />
+      </div>
     );
   }
   return (
     <Suspense fallback={<TabLoadingFallback />}>
-      {activeTab === 'BAZA' ? (
-        <DatabaseTab
-          packages={packages}
-          uid={uid}
-          userRole={userRole}
-          operatorName={operatorName}
-          onAssignSector={onAssignSector}
-          onAssignStatus={onAssignStatus}
-          onDeletePackages={onDeletePackages}
-          onImportPackages={onBatchUpsertPackages}
-          onOpenZebra={onOpenZebra}
-          onClearAll={onClearAll}
-          onNotify={onNotify}
-        />
-      ) : activeTab === 'BUFOR' ? (
-        <BufferTab
-          packages={packages}
-          uid={uid}
-          operatorName={operatorName}
-          onCommit={onBatchUpsertPackages}
-          onNotify={onNotify}
-        />
-      ) : activeTab === 'T1_MRN' ? (
-        <T1Tab
-          records={atypicalRecords}
-          uid={uid}
-          userRole={userRole}
-          operatorName={operatorName}
-          onSave={onUpsertAtypical}
-          onBatchSave={onBatchUpsertAtypical}
-          onDelete={onDeleteAtypical}
-          onNotify={onNotify}
-        />
-      ) : (
-        <ReportTab
-          packages={packages}
-          atypicalRecords={atypicalRecords}
-          deadLetterCount={deadLetterCount}
-          uid={uid}
-          operatorName={operatorName}
-          onImportPackages={onBatchUpsertPackages}
-          onImportAtypical={onBatchUpsertAtypical}
-          onOpenDeadLetters={onOpenDeadLetters}
-          onOpenShiftHandover={onOpenShiftHandover}
-          onNotify={onNotify}
-        />
-      )}
+      <div key={activeTab} className="scan-fade-in">
+        {activeTab === 'BAZA' ? (
+          <DatabaseTab
+            packages={packages}
+            uid={uid}
+            userRole={userRole}
+            operatorName={operatorName}
+            onAssignSector={onAssignSector}
+            onAssignStatus={onAssignStatus}
+            onDeletePackages={onDeletePackages}
+            onImportPackages={onBatchUpsertPackages}
+            onOpenZebra={onOpenZebra}
+            onClearAll={onClearAll}
+            onNotify={onNotify}
+          />
+        ) : activeTab === 'BUFOR' ? (
+          <BufferTab
+            packages={packages}
+            uid={uid}
+            operatorName={operatorName}
+            onCommit={onBatchUpsertPackages}
+            onNotify={onNotify}
+          />
+        ) : activeTab === 'T1_MRN' ? (
+          <T1Tab
+            records={atypicalRecords}
+            uid={uid}
+            userRole={userRole}
+            operatorName={operatorName}
+            onSave={onUpsertAtypical}
+            onBatchSave={onBatchUpsertAtypical}
+            onDelete={onDeleteAtypical}
+            onNotify={onNotify}
+          />
+        ) : (
+          <ReportTab
+            packages={packages}
+            atypicalRecords={atypicalRecords}
+            deadLetterCount={deadLetterCount}
+            uid={uid}
+            operatorName={operatorName}
+            onImportPackages={onBatchUpsertPackages}
+            onImportAtypical={onBatchUpsertAtypical}
+            onOpenDeadLetters={onOpenDeadLetters}
+            onOpenShiftHandover={onOpenShiftHandover}
+            onNotify={onNotify}
+          />
+        )}
+      </div>
     </Suspense>
   );
 }

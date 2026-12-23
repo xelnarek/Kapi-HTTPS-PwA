@@ -60,6 +60,44 @@ export function hasPolishVoice(): boolean {
   return voices.some((v) => v.lang.toLowerCase().startsWith('pl'));
 }
 
+export interface ScanToneStep {
+  freq: number;
+  startOffset: number;
+  duration: number;
+  wave: OscillatorType;
+}
+
+export function getScanFeedbackSpec(kind: FeedbackKind): {
+  tones: readonly ScanToneStep[];
+  pulseClass: string;
+} {
+  if (kind === 'ok') {
+    return {
+      tones: [
+        { freq: 880, startOffset: 0, duration: 0.075, wave: 'sine' },
+        { freq: 1320, startOffset: 0.08, duration: 0.115, wave: 'sine' },
+      ],
+      pulseClass: 'pulse-ok',
+    };
+  }
+  if (kind === 'warn') {
+    return {
+      tones: [
+        { freq: 580, startOffset: 0, duration: 0.09, wave: 'triangle' },
+        { freq: 460, startOffset: 0.105, duration: 0.12, wave: 'triangle' },
+      ],
+      pulseClass: 'pulse-warn',
+    };
+  }
+  return {
+    tones: [
+      { freq: 260, startOffset: 0, duration: 0.11, wave: 'sawtooth' },
+      { freq: 195, startOffset: 0.135, duration: 0.15, wave: 'sawtooth' },
+    ],
+    pulseClass: 'pulse-err',
+  };
+}
+
 export function playTone(kind: FeedbackKind): void {
   const ctx = getAudioContext();
   if (!ctx) return;
@@ -69,32 +107,25 @@ export function playTone(kind: FeedbackKind): void {
       void ctx.resume();
     }
     const tuning = loadAudioTuningPrefs();
-    const peakGain = Math.max(0.02, Math.min(0.25, 0.1 * tuning.volume));
+    const peakGain = Math.max(0.02, Math.min(0.28, 0.12 * tuning.volume));
     const durScale = tuning.toneDurationScale;
     const now = ctx.currentTime;
+    const spec = getScanFeedbackSpec(kind);
 
-    const beep = (freq: number, startOffset: number, duration: number) => {
-      const scaledStart = startOffset * durScale;
-      const scaledDur = duration * durScale;
+    for (const step of spec.tones) {
+      const scaledStart = step.startOffset * durScale;
+      const scaledDur = step.duration * durScale;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = kind === 'err' ? 'sawtooth' : 'sine';
-      osc.frequency.setValueAtTime(freq, now + scaledStart);
-      gain.gain.setValueAtTime(peakGain, now + scaledStart);
+      osc.type = step.wave;
+      osc.frequency.setValueAtTime(step.freq, now + scaledStart);
+      gain.gain.setValueAtTime(0.001, now + scaledStart);
+      gain.gain.linearRampToValueAtTime(peakGain, now + scaledStart + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + scaledStart + scaledDur);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now + scaledStart);
       osc.stop(now + scaledStart + scaledDur);
-    };
-
-    if (kind === 'ok') {
-      beep(880, 0, 0.09);
-    } else if (kind === 'warn') {
-      beep(520, 0, 0.14);
-    } else {
-      beep(260, 0, 0.11);
-      beep(210, 0.14, 0.14);
     }
   } catch {
     // brak wsparcia audio nie blokuje pracy
