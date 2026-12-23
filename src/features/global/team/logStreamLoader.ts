@@ -24,6 +24,7 @@ const SOURCE_LABELS: Record<LogSourceKey, string> = {
   PACZKI: 'Paczki',
   GATE: 'Gate',
   REOPEN: 'Otwarcia wydań',
+  ADMIN: 'Administracja',
 };
 
 export function getLogSourceLabel(source: LogSourceKey): string {
@@ -52,6 +53,17 @@ function mapDocToUnified(source: LogSourceKey, docId: string, data: Record<strin
       summary: String(data.summary ?? ''),
       timestampMs: ts,
       actorLabel: String(data.actorUid ?? data.updatedByUid ?? 'Operator'),
+    };
+  }
+  if (source === 'ADMIN') {
+    return {
+      id: docId,
+      source,
+      action: String(data.action ?? 'ADMIN_ACTION'),
+      entityKey: String(data.entityKey ?? data.targetUid ?? ''),
+      summary: String(data.summary ?? ''),
+      timestampMs: ts,
+      actorLabel: String(data.operatorName ?? data.actorUid ?? data.updatedByUid ?? 'Administrator'),
     };
   }
   return {
@@ -98,7 +110,9 @@ export async function fetchLogStreamPage(
         ? COLLECTIONS.AUDIT_LOGS
         : source === 'GATE'
           ? COLLECTIONS.GATE_AUDIT
-          : COLLECTIONS.GATE_DISPATCH_REOPEN_HISTORY;
+          : source === 'ADMIN'
+            ? COLLECTIONS.USER_ADMIN_LOGS
+            : COLLECTIONS.GATE_DISPATCH_REOPEN_HISTORY;
 
     const colRef = collection(bundle.db, colName);
     const cursorSnap = prev.cursor as QueryDocumentSnapshot | null;

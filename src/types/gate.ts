@@ -275,6 +275,8 @@ export interface PrintQueueItem {
 export interface ZebraConfigRecord {
   id: 'default';
   bridgeUrl: string;
+  /** Local bridge bearer token. Stored only in this browser's IndexedDB config. */
+  bridgeToken?: string;
   dpi: ZebraDpi;
   labelPreset: ZebraLabelPreset;
   darkness?: number;

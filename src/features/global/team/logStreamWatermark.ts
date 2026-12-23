@@ -1,4 +1,4 @@
-export type LogSourceKey = 'PACZKI' | 'GATE' | 'REOPEN';
+export type LogSourceKey = 'PACZKI' | 'GATE' | 'REOPEN' | 'ADMIN';
 
 export interface UnifiedLogEntry {
   id: string;
@@ -35,6 +35,7 @@ export function createInitialLogStreams<TCursor = unknown>(): LogStreamsMap<TCur
     PACZKI: createEmptyLogStream<TCursor>(),
     GATE: createEmptyLogStream<TCursor>(),
     REOPEN: createEmptyLogStream<TCursor>(),
+    ADMIN: createEmptyLogStream<TCursor>(),
   };
 }
 
@@ -51,7 +52,7 @@ export function compareLogEntriesDesc(a: UnifiedLogEntry, b: UnifiedLogEntry): n
  */
 export function computeLogWatermark<TCursor>(streams: LogStreamsMap<TCursor>): number {
   let maxTs = -Infinity;
-  const keys: LogSourceKey[] = ['PACZKI', 'GATE', 'REOPEN'];
+  const keys: LogSourceKey[] = ['PACZKI', 'GATE', 'REOPEN', 'ADMIN'];
   for (const key of keys) {
     const st = streams[key];
     if (!st.hasMore) continue;
@@ -87,14 +88,14 @@ export function mergeLogStreamsWithWatermark<TCursor>(
   }
 
   const watermark = computeLogWatermark(streams);
-  const all = [...streams.PACZKI.items, ...streams.GATE.items, ...streams.REOPEN.items];
+  const all = [...streams.PACZKI.items, ...streams.GATE.items, ...streams.REOPEN.items, ...streams.ADMIN.items];
   const visible = watermark === -Infinity
     ? all
     : all.filter((entry) => entry.timestampMs > watermark);
 
   visible.sort(compareLogEntriesDesc);
 
-  const hasMoreAny = streams.PACZKI.hasMore || streams.GATE.hasMore || streams.REOPEN.hasMore;
+  const hasMoreAny = streams.PACZKI.hasMore || streams.GATE.hasMore || streams.REOPEN.hasMore || streams.ADMIN.hasMore;
   return {
     entries: visible,
     watermark,
@@ -113,7 +114,7 @@ export function getStreamsToFetchNext<TCursor>(
     return streams[filter].hasMore ? [filter] : [];
   }
   const watermark = computeLogWatermark(streams);
-  const keys: LogSourceKey[] = ['PACZKI', 'GATE', 'REOPEN'];
+  const keys: LogSourceKey[] = ['PACZKI', 'GATE', 'REOPEN', 'ADMIN'];
   return keys.filter((key) => {
     const st = streams[key];
     if (!st.hasMore) return false;

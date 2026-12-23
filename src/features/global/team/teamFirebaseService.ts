@@ -7,11 +7,9 @@ import {
   limit,
   onSnapshot,
   query,
-  serverTimestamp,
-  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { COLLECTIONS, SCHEMA_VERSION } from '../../../config/constants';
+import { COLLECTIONS } from '../../../config/constants';
 import { getFirebaseEnv, safeLog } from '../../../config/env';
 import { getFirebaseBundle } from '../../../config/firebase';
 import { UserRole } from '../../../config/roles';

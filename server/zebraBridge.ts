@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express, { type Express, type Request, type Router } from 'express';
@@ -73,11 +74,15 @@ export function getZebraPrinterTarget(): { host: string; port: number } | null {
 
 function verifyZebraBridgeAuth(req: Request): boolean {
   const expected = process.env.ZEBRA_BRIDGE_TOKEN?.trim() ?? '';
-  if (!expected) return true;
+  if (!expected) return false;
   const auth = req.header('authorization') ?? '';
   const bearer = /^Bearer\s+(.+)$/i.exec(auth.trim())?.[1]?.trim() ?? '';
   const alt = (req.header('x-zebra-token') ?? '').trim();
-  return bearer === expected || alt === expected;
+  const supplied = bearer || alt;
+  if (!supplied) return false;
+  const suppliedBytes = Buffer.from(supplied, 'utf8');
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  return suppliedBytes.length === expectedBytes.length && timingSafeEqual(suppliedBytes, expectedBytes);
 }
 
 /**
@@ -292,6 +297,10 @@ export function createZebraBridgeRouter(
 
   router.use((req, res, next) => {
     if (!applyCorsHeaders(req, res, 'X-Zebra-Token')) {
+      return;
+    }
+    if (!(process.env.ZEBRA_BRIDGE_TOKEN?.trim() ?? '')) {
+      res.status(503).json({ ok: false, error: 'Mostek Zebra nie jest skonfigurowany: ustaw ZEBRA_BRIDGE_TOKEN na serwerze.' });
       return;
     }
     if (!verifyZebraBridgeAuth(req)) {
