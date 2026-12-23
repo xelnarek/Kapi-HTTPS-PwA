@@ -5,14 +5,14 @@ import type { AtypicalUpsertInput, PackageUpsertInput } from '../../services/rep
 import type { PaczkiTab } from '../../types/auth';
 import type {
   AtypicalRecord,
-  PackageCarrier,
+  CarrierScanMode,
   PackageRecord,
   PackageSector,
   PackageStatus,
 } from '../../types/packages';
 import type { ParsedAwbResult } from '../../utils/awbValidator';
-import type { FeedbackKind } from '../../utils/feedback';
 import type { ZebraDraftTarget } from '../zebra/useZebraState';
+import type { ProcessScanOutcome } from './scanHandler';
 import { ScanTab } from './ScanTab';
 
 const BufferTab = lazy(() => import('./buffer/BufferTab').then((m) => ({ default: m.BufferTab })));
@@ -42,10 +42,12 @@ interface PaczkiTabRouterProps {
       sector: PackageSector;
       multiEnabled: boolean;
       multiTotal: number;
-      carrierOverride: PackageCarrier | 'ALL';
+      carrierOverride: CarrierScanMode;
       defaultStatus?: PackageStatus;
     },
-  ) => Promise<FeedbackKind>;
+  ) => Promise<ProcessScanOutcome>;
+  onQuickIssueSector: (pkg: PackageRecord, targetSector: PackageSector) => Promise<PackageRecord | null>;
+  onCompleteMultiPack: (pkg: PackageRecord) => Promise<PackageRecord | null>;
   onUndoLast: () => Promise<void>;
   onAssignSector: (ids: string[], sector: PackageSector) => Promise<void>;
   onAssignStatus: (ids: string[], status: PackageStatus) => Promise<void>;
@@ -70,6 +72,8 @@ export function PaczkiTabRouter({
   userRole,
   operatorName,
   onScanSubmit,
+  onQuickIssueSector,
+  onCompleteMultiPack,
   onUndoLast,
   onAssignSector,
   onAssignStatus,
@@ -90,6 +94,8 @@ export function PaczkiTabRouter({
         <ScanTab
           packages={packages}
           onScanSubmit={onScanSubmit}
+          onQuickIssueSector={onQuickIssueSector}
+          onCompleteMultiPack={onCompleteMultiPack}
           onUndoLast={onUndoLast}
           onNotify={onNotify}
         />

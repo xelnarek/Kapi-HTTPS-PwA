@@ -1,18 +1,21 @@
-import { PackageCarrier, type ScanValidationStatus } from '../types/packages';
-import { type BaseParsedAwb, classifyNumericAwb } from './awbCarrierRules';
-import { parseGs1Barcode } from './gs1Parser';
 import {
-  cleanAwbToken,
+  PackageCarrier,
+  type CarrierScanMode,
+  type ScanValidationStatus,
+} from '../types/packages';
+import { UniversalAwbValidator } from './carrierValidators';
+import {
   isGs1DhlNumber,
-  repairOcrAwbToken,
   scoreCarrierForToken,
   scoreOcrCandidate,
 } from './ocrFuzzy';
+import { normalizeTrackingNumber, type ExtractionMethod } from './trackingNormalizer';
 
 export interface ParsedAwbResult {
   raw: string;
   awb: string;
   carrier: PackageCarrier;
+  serviceLabel?: string;
   valid: boolean;
   validationStatus: ScanValidationStatus;
   colliTotal: number | null;
@@ -21,6 +24,10 @@ export interface ParsedAwbResult {
   ocrScore?: number;
   isBarcode?: boolean;
   barcodeFormat?: string;
+  extractionMethod?: ExtractionMethod;
+  carrierSystemVerified?: boolean;
+  isAmbiguous?: boolean;
+  ambiguousCandidates?: string[];
   warning?: string;
   error?: string;
 }
@@ -30,9 +37,6 @@ const COLLI_EXPLICIT_RE = /(?:colli|szt\.?|pcs|pkg|paczek|packs?|op\.?)\s*[:=]?\
 const COLLI_SUFFIX_RE = /(?<!\d)(\d{1,3})\s*(?:colli|szt\.?|pcs|pkg|paczek|packs?)\b/i;
 const COLLI_FRACTION_RE = /(?:colli|szt|pcs|pkg|paczka)\s*[:=]?\s*\d{1,3}\s*\/\s*(\d{1,3})/i;
 const WEIGHT_RE = /(\d+(?:[.,]\d{1,3})?)\s*(kg|kilo(?:gram(?:y|ów)?)?|lbs?)\b/i;
-const ISO_DATE_RE = /^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
-const PL_DATE_RE = /^(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}$/;
-const PHONE_NEARBY_RE = /(?:tel\.?|telefon|kom\.?|mob\.?|phone|fax|\+48|0048)/i;
 
 export function extractWeightKg(text: string): number | null {
   const match = text.match(WEIGHT_RE);
@@ -66,230 +70,131 @@ export function extractColliCount(text: string): number | null {
   return null;
 }
 
-function finalizeResult(
-  base: BaseParsedAwb,
-  context: string,
-  isBarcode: boolean,
-  barcodeFormat?: string,
-): ParsedAwbResult {
-  const carrierScore = scoreCarrierForToken(base.awb, context);
-  const candidate = scoreOcrCandidate(base.awb, {
-    isBarcode,
-    isValid: base.valid,
-    carrier: base.carrier,
-    carrierConfidence: carrierScore.confidence,
-  });
-  return {
-    ...base,
-    confidence: candidate.confidence,
-    ocrScore: candidate.score,
-    isBarcode,
-    ...(barcodeFormat ? { barcodeFormat } : {}),
-  };
-}
-
 export function classifySingleToken(
   token: string,
   fullContext = '',
-  opts?: { isBarcode?: boolean; barcodeFormat?: string },
+  opts?: { isBarcode?: boolean; barcodeFormat?: string; carrierMode?: CarrierScanMode },
 ): ParsedAwbResult {
   const isBarcode = Boolean(opts?.isBarcode);
   const barcodeFormat = opts?.barcodeFormat;
+  const mode = opts?.carrierMode ?? 'ALL';
   const colliTotal = extractColliCount(fullContext || token);
   const weightKg = extractWeightKg(fullContext || token);
 
-  // Obsługa surowych kodów GS1 z FNC1 (\u001D), AIM (]C1/]d2) lub nawiasów AI (00)/(420)
-  if (token.includes('\u001D') || /^\](C1|d2|Q3)/i.test(token.trim()) || /^\((00|01|420)\)/.test(token.trim())) {
-    const gs1 = parseGs1Barcode(token);
-    if (gs1.isGs1 && gs1.trackingTail) {
-      if (gs1.postalCode && /^\d{12,22}$/.test(gs1.trackingTail)) {
-        const tailParsed = classifyNumericAwb(gs1.trackingTail, token, fullContext, colliTotal, weightKg);
-        if (tailParsed) return finalizeResult(tailParsed, fullContext, isBarcode, barcodeFormat);
-      }
-      if (gs1.sscc || isGs1DhlNumber(gs1.trackingTail)) {
-        return finalizeResult(
-          {
-            raw: token,
-            awb: gs1.trackingTail,
-            carrier: PackageCarrier.DHL,
-            valid: true,
-            validationStatus: gs1.warning ? 'VALID_WARNING' : 'VALID',
-            colliTotal,
-            weightKg,
-            warning: gs1.warning,
-          },
-          fullContext,
-          isBarcode,
-          barcodeFormat,
-        );
-      }
-    }
-  }
+  const verdict = UniversalAwbValidator.validate(token, {
+    mode,
+    context: fullContext,
+  });
 
-  const rawCleaned = cleanAwbToken(token);
-  const cleaned = repairOcrAwbToken(rawCleaned);
-
-  if (!cleaned || cleaned.length < 6) {
-    return finalizeResult(
-      {
-        raw: token,
-        awb: cleaned,
-        carrier: PackageCarrier.INNE,
-        valid: false,
-        validationStatus: 'INVALID',
-        colliTotal,
-        weightKg,
-        error: 'Kod AWB jest za krótki (min. 6 znaków).',
-      },
-      fullContext,
-      isBarcode,
-      barcodeFormat,
-    );
-  }
-
-  if (ISO_DATE_RE.test(cleaned) || PL_DATE_RE.test(cleaned)) {
-    return finalizeResult(
-      {
-        raw: token,
-        awb: cleaned,
-        carrier: PackageCarrier.INNE,
-        valid: false,
-        validationStatus: 'INVALID',
-        colliTotal,
-        weightKg,
-        error: 'Odrzucono ciąg wyglądający na datę (DDMMRRRR / RRRRMMDD).',
-      },
-      fullContext,
-      isBarcode,
-      barcodeFormat,
-    );
-  }
-
-  // DHL JJD + 8..22 cyfr (pełny kod — ZERO ucinania!)
-  if (/^JJD\d{8,22}$/.test(cleaned)) {
-    return finalizeResult(
-      {
-        raw: token,
-        awb: cleaned,
-        carrier: PackageCarrier.DHL,
-        valid: true,
-        validationStatus: 'VALID',
-        colliTotal,
-        weightKg,
-      },
-      fullContext,
-      isBarcode,
-      barcodeFormat,
-    );
-  }
-
-  // Tylko cyfry (w tym blokada 8-12 cyfr w sąsiedztwie kontekstu telefonicznego)
-  if (/^\d+$/.test(cleaned)) {
-    if (cleaned.length >= 8 && cleaned.length <= 12) {
-      const idx = fullContext.indexOf(token);
-      const nearby =
-        idx >= 0
-          ? fullContext.slice(Math.max(0, idx - 22), idx + token.length + 6)
-          : fullContext;
-      if (PHONE_NEARBY_RE.test(nearby)) {
-        return finalizeResult(
-          {
-            raw: token,
-            awb: cleaned,
-            carrier: PackageCarrier.INNE,
-            valid: false,
-            validationStatus: 'INVALID',
-            colliTotal,
-            weightKg,
-            error: 'Odrzucono numer w kontekście telefonicznym (tel/kom/+48).',
-          },
-          fullContext,
-          isBarcode,
-          barcodeFormat,
-        );
-      }
-    }
-    const numeric = classifyNumericAwb(cleaned, token, fullContext, colliTotal, weightKg);
-    if (numeric) return finalizeResult(numeric, fullContext, isBarcode, barcodeFormat);
-  }
-
-  // DPD alfanumeryczny (12-14 znaków z kontrolną literą końcową, np. 0522123456789U)
-  if (/^\d{12,14}[A-Z]$/.test(cleaned)) {
-    const scored = scoreCarrierForToken(cleaned, fullContext);
-    const isDpd = scored.carrier === PackageCarrier.DPD || cleaned.length === 14;
-    return finalizeResult(
-      {
-        raw: token,
-        awb: cleaned,
-        carrier: isDpd ? PackageCarrier.DPD : scored.carrier,
-        valid: true,
-        validationStatus: 'NEEDS_CONFIRMATION',
-        colliTotal,
-        weightKg,
-        warning: 'Alfanumeryczny format DPD — sprawdź numer paczki na etykiecie.',
-      },
-      fullContext,
-      isBarcode,
-      barcodeFormat,
-    );
-  }
-
-  // Ogólny poprawny kod alfanumeryczny (scoring przewoźnika z kontekstu, jeśli brak -> UNRECOGNIZED_CARRIER)
-  if (/^[A-Z0-9-]{8,35}$/.test(cleaned) && /\d{4,}/.test(cleaned)) {
-    const scored = scoreCarrierForToken(cleaned, fullContext);
-    const recognized = scored.carrier !== PackageCarrier.INNE;
-    return finalizeResult(
-      {
-        raw: token,
-        awb: cleaned,
-        carrier: scored.carrier,
-        valid: true,
-        validationStatus: recognized ? 'VALID_WARNING' : 'UNRECOGNIZED_CARRIER',
-        colliTotal,
-        weightKg,
-        warning: recognized
-          ? undefined
-          : 'Nie rozpoznano automatycznie przewoźnika — zapis jako INNE po weryfikacji.',
-      },
-      fullContext,
-      isBarcode,
-      barcodeFormat,
-    );
-  }
-
-  return finalizeResult(
-    {
+  if (verdict.validationResult === 'AMBIGUOUS') {
+    return {
       raw: token,
-      awb: cleaned,
+      awb: verdict.extractedTrackingNumber || verdict.normalizedValue,
       carrier: PackageCarrier.INNE,
+      serviceLabel: 'NIEJEDNOZNACZNY',
+      valid: false,
+      validationStatus: 'AMBIGUOUS',
+      colliTotal,
+      weightKg,
+      confidence: 0,
+      ocrScore: 0,
+      isBarcode,
+      ...(barcodeFormat ? { barcodeFormat } : {}),
+      extractionMethod: verdict.extractionMethod,
+      carrierSystemVerified: false,
+      isAmbiguous: true,
+      ambiguousCandidates: verdict.ambiguousCandidates,
+      error: verdict.rejectionReason,
+    };
+  }
+
+  if (verdict.validationResult === 'INVALID') {
+    return {
+      raw: token,
+      awb: verdict.extractedTrackingNumber,
+      carrier: verdict.carrier,
+      serviceLabel: verdict.serviceLabel,
       valid: false,
       validationStatus: 'INVALID',
       colliTotal,
       weightKg,
-      error: 'Nierozpoznany format numeru AWB.',
-    },
-    fullContext,
+      confidence: 0,
+      ocrScore: 0,
+      isBarcode,
+      ...(barcodeFormat ? { barcodeFormat } : {}),
+      extractionMethod: verdict.extractionMethod,
+      carrierSystemVerified: false,
+      error: verdict.rejectionReason ?? 'Nierozpoznany format numeru AWB.',
+    };
+  }
+
+  const carrierScore = scoreCarrierForToken(verdict.extractedTrackingNumber, fullContext);
+  const candidate = scoreOcrCandidate(verdict.extractedTrackingNumber, {
     isBarcode,
-    barcodeFormat,
-  );
+    isValid: true,
+    carrier: verdict.carrier,
+    carrierConfidence: Math.max(verdict.confidence, carrierScore.confidence),
+  });
+
+  return {
+    raw: token,
+    awb: verdict.extractedTrackingNumber,
+    carrier: verdict.carrier,
+    serviceLabel: verdict.serviceLabel,
+    valid: true,
+    validationStatus: verdict.validationResult,
+    colliTotal,
+    weightKg,
+    confidence: candidate.confidence,
+    ocrScore: candidate.score,
+    isBarcode,
+    ...(barcodeFormat ? { barcodeFormat } : {}),
+    extractionMethod: verdict.extractionMethod,
+    carrierSystemVerified: false,
+    warning: verdict.warning,
+  };
 }
 
-export function parseAwbInput(input: string): ParsedAwbResult[] {
+export function parseAwbInput(
+  input: string,
+  opts?: { carrierMode?: CarrierScanMode; singleScan?: boolean },
+): ParsedAwbResult[] {
   const trimmed = input.trim();
   if (!trimmed) return [];
 
-  const tokens = trimmed.split(TOKEN_SPLIT_RE).filter(Boolean);
+  const norm = normalizeTrackingNumber(trimmed);
+  const isSingleLine = !/[\r\n]/.test(trimmed);
+  if (
+    opts?.singleScan ||
+    (isSingleLine &&
+      (norm.extractionMethod === 'GS1_AI' ||
+        /^JJD[\s_-]*\d{8,22}$/i.test(norm.normalizedValue)))
+  ) {
+    const single = classifySingleToken(trimmed, trimmed, { carrierMode: opts?.carrierMode });
+    if (single.valid || single.isAmbiguous || opts?.singleScan) {
+      return [single];
+    }
+  }
+
+  const cleanedInput = norm.normalizedValue;
+  const tokens = cleanedInput.split(TOKEN_SPLIT_RE).filter(Boolean);
   const results: ParsedAwbResult[] = [];
   const seen = new Set<string>();
 
   for (const token of tokens) {
-    // Pomijaj słowa kluczowe i jednostki typu "5kg", "2szt", "06/11"
     if (/^\d{1,2}\/\d{1,2}$/.test(token)) continue;
-    if (/^(?:colli|szt\.?|pcs|pkg|paczek|packs?|kg|kilo|lbs?|tel\.?|kom\.?)$/i.test(token)) continue;
+    if (/^(?:colli|szt\.?|pcs|pkg|paczek|packs?|kg|kilo|lbs?|tel\.?|kom\.?|trk#?|awb|hawb)$/i.test(token)) {
+      continue;
+    }
     if (/^\d+(?:[.,]\d+)?(?:kg|lbs?|szt|pcs)$/i.test(token)) continue;
 
-    const parsed = classifySingleToken(token, trimmed);
-    if (!parsed.valid && (parsed.error?.startsWith('Odrzucono') || !/\d{6,}/.test(parsed.awb))) {
+    const parsed = classifySingleToken(token, trimmed, { carrierMode: opts?.carrierMode });
+    if (
+      !parsed.valid &&
+      (parsed.error?.startsWith('Odrzucono') ||
+        (opts?.carrierMode && opts.carrierMode !== 'ALL') ||
+        !/\d{6,}/.test(parsed.awb))
+    ) {
       continue;
     }
     if (seen.has(parsed.awb)) continue;
@@ -310,14 +215,18 @@ export interface RawBarcodeCandidateInput {
  */
 export function selectBestAwbCandidate(
   rawValues: Array<string | RawBarcodeCandidateInput>,
-  opts?: { isBarcode?: boolean },
+  opts?: { isBarcode?: boolean; carrierMode?: CarrierScanMode },
 ): ParsedAwbResult | null {
   const isBarcode = Boolean(opts?.isBarcode);
   const candidates = rawValues
     .map((entry) => {
       const rawValue = typeof entry === 'string' ? entry : entry.rawValue;
       const format = typeof entry === 'string' ? undefined : entry.format;
-      return classifySingleToken(rawValue, rawValue, { isBarcode, barcodeFormat: format });
+      return classifySingleToken(rawValue, rawValue, {
+        isBarcode,
+        barcodeFormat: format,
+        carrierMode: opts?.carrierMode,
+      });
     })
     .filter((p) => p.valid && (p.confidence ?? 0) >= 0.45)
     .sort((a, b) => {

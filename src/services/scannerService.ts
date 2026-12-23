@@ -1,38 +1,49 @@
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
-import type { CameraResolution } from '../config/devicePrefs';
+import type { CameraResolution, CameraScanMode } from '../config/devicePrefs';
+import type { CarrierScanMode } from '../types/packages';
 import {
+  classifySingleToken,
   selectBestAwbCandidate,
   type ParsedAwbResult,
   type RawBarcodeCandidateInput,
 } from '../utils/awbValidator';
 import {
+  decodeBarcodeFromImageFile,
+  decodeBarcodesFromImageFile,
+  decodeCanvasWithZxing,
+  resolveNativeFormats,
+  type NativeBarcodeDetectorStatic,
+} from './imageBarcodeDecoder';
+import {
   clampCooldownMs,
   classifyCameraError,
+  computeRoiCropRect,
   createZxingHints,
   DESIRED_NATIVE_FORMATS,
+  shouldAcceptPerCodeScan,
 } from './scannerFormats';
 
-export { clampCooldownMs, classifyCameraError, createZxingHints, DESIRED_NATIVE_FORMATS };
-
-interface NativeDetectedCode {
-  rawValue?: string;
-  format?: string;
-}
-
-interface NativeBarcodeDetector {
-  detect(source: HTMLVideoElement | ImageBitmap | HTMLCanvasElement): Promise<NativeDetectedCode[]>;
-}
-
-interface NativeBarcodeDetectorStatic {
-  new (opts?: { formats?: string[] }): NativeBarcodeDetector;
-  getSupportedFormats?: () => Promise<string[]>;
-}
+export {
+  clampCooldownMs,
+  classifyCameraError,
+  computeRoiCropRect,
+  createZxingHints,
+  decodeBarcodeFromImageFile,
+  decodeBarcodesFromImageFile,
+  DESIRED_NATIVE_FORMATS,
+  resolveNativeFormats,
+  shouldAcceptPerCodeScan,
+};
 
 export interface ScannerStartOptions {
   videoEl: HTMLVideoElement;
   cooldownMs?: number;
   resolution?: CameraResolution;
+  scanMode?: CameraScanMode;
+  roiEnabled?: boolean;
+  carrierMode?: CarrierScanMode;
   onDetect: (result: ParsedAwbResult) => void;
+  onRejected?: (result: ParsedAwbResult) => void;
   onError: (message: string) => void;
 }
 
@@ -41,22 +52,6 @@ export interface ActiveScannerHandle {
   supportsTorch: () => boolean;
   setTorch: (enabled: boolean) => Promise<boolean>;
   activeEngine: 'NATIVE' | 'ZXING';
-}
-
-export async function resolveNativeFormats(
-  Detector: NativeBarcodeDetectorStatic | undefined,
-): Promise<string[]> {
-  if (!Detector) return [];
-  try {
-    if (typeof Detector.getSupportedFormats === 'function') {
-      const supported = await Detector.getSupportedFormats();
-      const filtered = DESIRED_NATIVE_FORMATS.filter((f) => supported.includes(f));
-      if (filtered.length > 0) return filtered;
-    }
-  } catch {
-    // ignore and return safe default subset
-  }
-  return [...DESIRED_NATIVE_FORMATS];
 }
 
 export function stopVideoElementTracks(videoEl: HTMLVideoElement): void {
@@ -69,131 +64,39 @@ export function stopVideoElementTracks(videoEl: HTMLVideoElement): void {
   }
 }
 
-function decodeCanvasWithZxing(canvas: HTMLCanvasElement): RawBarcodeCandidateInput | null {
-  try {
-    const reader = new BrowserMultiFormatReader(createZxingHints());
-    const res = reader.decodeFromCanvas(canvas);
-    const text = res?.getText?.()?.trim();
-    if (!text) return null;
-    return { rawValue: text, format: String(res.getBarcodeFormat?.() ?? 'ZXING') };
-  } catch {
-    return null;
+function cropVideoFrameToRoiCanvas(
+  videoEl: HTMLVideoElement,
+  roiCanvas: HTMLCanvasElement,
+): boolean {
+  const vw = videoEl.videoWidth;
+  const vh = videoEl.videoHeight;
+  if (!vw || !vh) return false;
+  const rect = computeRoiCropRect(vw, vh);
+  if (roiCanvas.width !== rect.sw || roiCanvas.height !== rect.sh) {
+    roiCanvas.width = rect.sw;
+    roiCanvas.height = rect.sh;
   }
-}
-
-/**
- * Offline multi-kodowe dekodowanie ze zdjęcia/canvasu przez BarcodeDetector + ZXing (pełny kadr + 3 pasy).
- */
-export async function decodeBarcodesFromImageFile(file: File): Promise<ParsedAwbResult[]> {
-  const NativeDetector =
-    typeof window !== 'undefined'
-      ? (window as unknown as { BarcodeDetector?: NativeBarcodeDetectorStatic }).BarcodeDetector
-      : undefined;
-  const candidates: RawBarcodeCandidateInput[] = [];
-  const objectUrl = URL.createObjectURL(file);
-
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Nie udało się wczytać zdjęcia do dekodera kodów.'));
-      el.src = objectUrl;
-    });
-
-    const w = img.naturalWidth || img.width;
-    const h = img.naturalHeight || img.height;
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-
-    if (ctx) {
-      ctx.drawImage(img, 0, 0, w, h);
-
-      if (NativeDetector) {
-        try {
-          const formats = await resolveNativeFormats(NativeDetector);
-          const detector = new NativeDetector({ formats });
-          const nativeHits = await detector.detect(canvas);
-          for (const hit of nativeHits) {
-            const val = hit.rawValue?.trim();
-            if (val) candidates.push({ rawValue: val, format: hit.format });
-          }
-        } catch {
-          // continue to ZXing multi-region scan
-        }
-      }
-
-      const fullHit = decodeCanvasWithZxing(canvas);
-      if (fullHit) candidates.push(fullHit);
-
-      if (h >= 240) {
-        const stripH = Math.ceil(h * 0.45);
-        const offsets = [0, Math.floor((h - stripH) / 2), Math.max(0, h - stripH)];
-        const stripCanvas = document.createElement('canvas');
-        stripCanvas.width = w;
-        stripCanvas.height = stripH;
-        const sCtx = stripCanvas.getContext('2d');
-        if (sCtx) {
-          for (const sy of offsets) {
-            sCtx.clearRect(0, 0, w, stripH);
-            sCtx.drawImage(canvas, 0, sy, w, stripH, 0, 0, w, stripH);
-            const stripHit = decodeCanvasWithZxing(stripCanvas);
-            if (stripHit) candidates.push(stripHit);
-          }
-        }
-      }
-    }
-
-    if (candidates.length === 0) return [];
-    const seen = new Set<string>();
-    const ranked: ParsedAwbResult[] = [];
-    for (const c of candidates) {
-      const best = selectBestAwbCandidate([c], { isBarcode: true });
-      if (best && !seen.has(best.awb)) {
-        seen.add(best.awb);
-        ranked.push(best);
-      }
-    }
-    return ranked;
-  } catch {
-    return [];
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
-export async function decodeBarcodeFromImageFile(file: File): Promise<ParsedAwbResult | null> {
-  const all = await decodeBarcodesFromImageFile(file);
-  if (all.length === 0) return null;
-  return selectBestAwbCandidate(
-    all.map((a) => ({ rawValue: a.raw || a.awb, format: a.barcodeFormat })),
-    { isBarcode: true },
-  );
+  const ctx = roiCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+  ctx.drawImage(videoEl, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, rect.sw, rect.sh);
+  return true;
 }
 
 export async function startBarcodeScanner(
   options: ScannerStartOptions,
 ): Promise<ActiveScannerHandle> {
-  const cooldownMs = clampCooldownMs(options.cooldownMs ?? 2000, 'continuous');
+  const scanMode = options.scanMode ?? 'continuous';
+  const cooldownMs = clampCooldownMs(options.cooldownMs ?? 2000, scanMode);
   const resDims = options.resolution === '1080p' ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
+  const roiEnabled = options.roiEnabled ?? true;
+  const carrierMode: CarrierScanMode = options.carrierMode ?? 'ALL';
+
   let stopped = false;
-  let lastCode = '';
-  let lastTime = 0;
   let rafId = 0;
   let stream: MediaStream | null = null;
   let zxingControls: IScannerControls | null = null;
-
-  const emitCandidates = (rawValues: RawBarcodeCandidateInput[]) => {
-    if (stopped || rawValues.length === 0) return;
-    const best = selectBestAwbCandidate(rawValues, { isBarcode: true });
-    if (!best) return;
-    const now = Date.now();
-    if (best.awb === lastCode && now - lastTime < cooldownMs) return;
-    lastCode = best.awb;
-    lastTime = now;
-    options.onDetect(best);
-  };
+  const cooldownByCode = new Map<string, number>();
+  const roiCanvas = document.createElement('canvas');
 
   const getVideoTrack = (): MediaStreamTrack | null => {
     const src = options.videoEl.srcObject as MediaStream | null;
@@ -237,6 +140,32 @@ export async function startBarcodeScanner(
     stopVideoElementTracks(options.videoEl);
   };
 
+  const emitCandidates = (rawValues: RawBarcodeCandidateInput[]) => {
+    if (stopped || rawValues.length === 0) return;
+    const best = selectBestAwbCandidate(rawValues, { isBarcode: true, carrierMode });
+    if (!best) {
+      const firstRejected = classifySingleToken(rawValues[0].rawValue, rawValues[0].rawValue, {
+        isBarcode: true,
+        barcodeFormat: rawValues[0].format,
+        carrierMode,
+      });
+      if (!firstRejected.valid && options.onRejected) {
+        if (shouldAcceptPerCodeScan(cooldownByCode, firstRejected.awb || firstRejected.raw, Date.now(), cooldownMs)) {
+          options.onRejected(firstRejected);
+        }
+      }
+      return;
+    }
+
+    if (!shouldAcceptPerCodeScan(cooldownByCode, best.awb, Date.now(), cooldownMs)) {
+      return;
+    }
+    if (scanMode === 'single') {
+      stop();
+    }
+    options.onDetect(best);
+  };
+
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     options.onError('To urządzenie lub przeglądarka nie udostępnia dostępu do kamery.');
     return { stop, supportsTorch: () => false, setTorch: async () => false, activeEngine: 'ZXING' };
@@ -267,7 +196,11 @@ export async function startBarcodeScanner(
         if (stopped) return;
         try {
           if (options.videoEl.readyState >= 2) {
-            const codes = await detector.detect(options.videoEl);
+            const target: HTMLVideoElement | HTMLCanvasElement =
+              roiEnabled && cropVideoFrameToRoiCanvas(options.videoEl, roiCanvas)
+                ? roiCanvas
+                : options.videoEl;
+            const codes = await detector.detect(target);
             const rawList: RawBarcodeCandidateInput[] = [];
             for (const c of codes) {
               const val = c.rawValue?.trim() ?? '';
@@ -299,6 +232,36 @@ export async function startBarcodeScanner(
   try {
     stopVideoElementTracks(options.videoEl);
     const reader = new BrowserMultiFormatReader(createZxingHints());
+    if (roiEnabled) {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: resDims.width },
+          height: { ideal: resDims.height },
+        },
+        audio: false,
+      });
+      options.videoEl.srcObject = stream;
+      await options.videoEl.play();
+      let lastZxingTick = 0;
+      const zxingLoop = () => {
+        if (stopped) return;
+        const now = performance.now();
+        if (now - lastZxingTick >= 90 && options.videoEl.readyState >= 2) {
+          lastZxingTick = now;
+          if (cropVideoFrameToRoiCanvas(options.videoEl, roiCanvas)) {
+            const hit = decodeCanvasWithZxing(roiCanvas);
+            if (hit) emitCandidates([hit]);
+          }
+        }
+        if (!stopped) {
+          rafId = requestAnimationFrame(zxingLoop);
+        }
+      };
+      rafId = requestAnimationFrame(zxingLoop);
+      return { stop, supportsTorch, setTorch, activeEngine: 'ZXING' };
+    }
+
     zxingControls = await reader.decodeFromConstraints(
       {
         video: {

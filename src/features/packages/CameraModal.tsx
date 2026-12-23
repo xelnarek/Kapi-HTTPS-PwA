@@ -1,27 +1,31 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   Camera,
   CheckCircle2,
-  Flashlight,
-  FlashlightOff,
+  RotateCw,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import {
+  loadCameraRoiEnabled,
   loadDevicePrefs,
+  saveCameraRoiEnabled,
   saveDevicePrefs,
   type CameraResolution,
   type CameraScanMode,
 } from '../../config/devicePrefs';
 import { startBarcodeScanner, type ActiveScannerHandle } from '../../services/scannerService';
+import type { CarrierScanMode } from '../../types/packages';
 import type { ParsedAwbResult } from '../../utils/awbValidator';
 import { isTtsMuted, resumeAudioContext, setTtsMuted } from '../../utils/feedback';
+import { CameraControlsBar } from './CameraControlsBar';
 
 interface CameraModalProps {
   open: boolean;
+  carrierMode?: CarrierScanMode;
   cooldownSec: number;
   onChangeCooldownSec: (sec: number) => void;
   onClose: () => void;
@@ -30,6 +34,7 @@ interface CameraModalProps {
 
 export function CameraModal({
   open,
+  carrierMode = 'ALL',
   cooldownSec,
   onChangeCooldownSec,
   onClose,
@@ -37,27 +42,37 @@ export function CameraModal({
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handleRef = useRef<ActiveScannerHandle | null>(null);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scanModeRef = useRef<CameraScanMode>('continuous');
   const [error, setError] = useState<string | null>(null);
+  const [rejectedMsg, setRejectedMsg] = useState<string | null>(null);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [lastScanned, setLastScanned] = useState<ParsedAwbResult | null>(null);
   const [scanSeq, setScanSeq] = useState(0);
+  const [singlePaused, setSinglePaused] = useState(false);
+  const [restartSeq, setRestartSeq] = useState(0);
   const [soundMuted, setSoundMuted] = useState<boolean>(() => isTtsMuted());
   const [resolution, setResolution] = useState<CameraResolution>(() => loadDevicePrefs().cameraResolution);
   const [scanMode, setScanMode] = useState<CameraScanMode>(() => loadDevicePrefs().cameraMode);
+  const [roiEnabled, setRoiEnabled] = useState<boolean>(() => loadCameraRoiEnabled());
 
   useEffect(() => {
     scanModeRef.current = scanMode;
   }, [scanMode]);
 
+  const stopScanner = useCallback(() => {
+    handleRef.current?.stop();
+    handleRef.current = null;
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setError(null);
+    setRejectedMsg(null);
     setTorchOn(false);
     setTorchSupported(false);
+    setSinglePaused(false);
     setSoundMuted(isTtsMuted());
     void resumeAudioContext();
 
@@ -68,19 +83,23 @@ export function CameraModal({
         videoEl: video,
         cooldownMs: cooldownSec * 1000,
         resolution,
+        scanMode,
+        roiEnabled,
+        carrierMode,
         onDetect: (parsed) => {
           if (cancelled) return;
+          setRejectedMsg(null);
           setLastScanned(parsed);
           setScanSeq((s) => s + 1);
           onScanCode(parsed);
           if (scanModeRef.current === 'single') {
-            handleRef.current?.stop();
-            handleRef.current = null;
-            if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-            closeTimerRef.current = setTimeout(() => {
-              if (!cancelled) onClose();
-            }, 420);
+            stopScanner();
+            setSinglePaused(true);
           }
+        },
+        onRejected: (rejected) => {
+          if (cancelled) return;
+          setRejectedMsg(rejected.error ?? `Odrzucono kod ${rejected.awb} (tryb ${carrierMode}).`);
         },
         onError: (msg) => {
           if (cancelled) return;
@@ -103,14 +122,9 @@ export function CameraModal({
 
     return () => {
       cancelled = true;
-      if (closeTimerRef.current) {
-        clearTimeout(closeTimerRef.current);
-        closeTimerRef.current = null;
-      }
-      handleRef.current?.stop();
-      handleRef.current = null;
+      stopScanner();
     };
-  }, [open, cooldownSec, resolution, onScanCode, onClose]);
+  }, [open, cooldownSec, resolution, scanMode, roiEnabled, carrierMode, restartSeq, onScanCode, stopScanner]);
 
   const handleResolutionChange = (next: CameraResolution) => {
     setResolution(next);
@@ -119,7 +133,14 @@ export function CameraModal({
 
   const handleModeChange = (next: CameraScanMode) => {
     setScanMode(next);
+    setSinglePaused(false);
     saveDevicePrefs({ cameraMode: next });
+  };
+
+  const handleToggleRoi = () => {
+    const next = !roiEnabled;
+    setRoiEnabled(next);
+    saveCameraRoiEnabled(next);
   };
 
   const toggleSound = () => {
@@ -152,9 +173,12 @@ export function CameraModal({
       data-hid-block="true"
     >
       <div className="h-[56px] px-4 flex items-center justify-between bg-[#0F1318] border-b border-[#26303D]">
-        <div className="flex items-center gap-2 text-[#E3E8EF]">
-          <Camera className="w-5 h-5 text-[#6B9EC8]" aria-hidden="true" />
-          <span className="text-[15px] font-bold">Skaner aparatu</span>
+        <div className="flex items-center gap-2 text-[#E3E8EF] min-w-0">
+          <Camera className="w-5 h-5 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+          <span className="text-[15px] font-bold truncate">Skaner aparatu</span>
+          <span className="px-2 py-0.5 rounded-md bg-[#1B222C] border border-[#313E50] text-[10px] font-bold text-[#6B9EC8] shrink-0">
+            {carrierMode === 'ALL' ? 'AUTO' : carrierMode}
+          </span>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -197,13 +221,7 @@ export function CameraModal({
           </div>
         ) : (
           <div className="scan-modal-enter relative w-full max-w-md aspect-[3/4] rounded-2xl overflow-hidden bg-[#141920] border border-[#313E50]">
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              autoPlay
-              className="w-full h-full object-cover"
-            />
+            <video ref={videoRef} playsInline muted autoPlay className="w-full h-full object-cover" />
             {scanSeq > 0 && (
               <div
                 key={`flash-${scanSeq}`}
@@ -215,22 +233,65 @@ export function CameraModal({
             )}
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
               <div
-                className={`relative w-full h-28 rounded-xl border-2 transition-colors duration-200 shadow-[0_0_0_9999px_rgba(11,14,18,0.45)] ${
+                className={`relative w-[78%] h-[36%] rounded-xl border-2 transition-colors duration-200 ${
+                  roiEnabled ? 'shadow-[0_0_0_9999px_rgba(11,14,18,0.52)]' : ''
+                } ${
                   scanSeq > 0 && isValidRead
                     ? 'border-[#3BB273]'
                     : scanSeq > 0 && isWarnRead
                       ? 'border-[#D6983A]'
-                      : 'border-[#6B9EC8]/80'
+                      : 'border-[#6B9EC8]/85'
                 }`}
               >
-                <div className="scan-laser-line absolute left-2 right-2 top-1 h-[2px] rounded-full bg-[#6B9EC8] shadow-[0_0_10px_#6B9EC8]" />
+                {!singlePaused && (
+                  <div className="scan-laser-line absolute left-2 right-2 top-1 h-[2px] rounded-full bg-[#6B9EC8] shadow-[0_0_10px_#6B9EC8]" />
+                )}
                 <span className="absolute -top-0.5 -left-0.5 w-4 h-4 border-t-2 border-l-2 border-[#E3E8EF] rounded-tl-xl" />
                 <span className="absolute -top-0.5 -right-0.5 w-4 h-4 border-t-2 border-r-2 border-[#E3E8EF] rounded-tr-xl" />
                 <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 border-b-2 border-l-2 border-[#E3E8EF] rounded-bl-xl" />
                 <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 border-b-2 border-r-2 border-[#E3E8EF] rounded-br-xl" />
               </div>
             </div>
-            {lastScanned && (
+
+            {rejectedMsg && !singlePaused && (
+              <div className="absolute top-3 left-3 right-3 rounded-xl bg-[#E06C6C]/90 border border-[#E06C6C] px-3 py-2 text-[11px] font-semibold text-white shadow-lg">
+                {rejectedMsg}
+              </div>
+            )}
+
+            {singlePaused && (
+              <div className="absolute inset-0 bg-[#0B0E12]/75 flex flex-col items-center justify-center p-5 text-center space-y-3">
+                <CheckCircle2 className="w-10 h-10 text-[#3BB273]" aria-hidden="true" />
+                <div className="text-[14px] font-bold text-[#E3E8EF]">Tryb pojedynczy — zatrzymano</div>
+                {lastScanned && (
+                  <div className="font-mono text-[13px] text-[#6B9EC8] tabular-nums">
+                    {lastScanned.carrier}: {lastScanned.awb}
+                  </div>
+                )}
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSinglePaused(false);
+                      setRestartSeq((s) => s + 1);
+                    }}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#6B9EC8] text-[#0B0E12] text-[12px] font-bold flex items-center gap-1.5"
+                  >
+                    <RotateCw className="w-4 h-4" aria-hidden="true" />
+                    <span>Skanuj kolejny</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF]"
+                  >
+                    Gotowe
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {lastScanned && !singlePaused && (
               <div
                 key={`badge-${scanSeq}`}
                 className={`scan-badge-pop absolute bottom-3 left-3 right-3 rounded-xl bg-[#0F1318]/95 border px-3 py-2.5 flex items-center gap-2.5 font-mono text-[12px] text-[#E3E8EF] tabular-nums shadow-lg ${
@@ -248,12 +309,11 @@ export function CameraModal({
                 )}
                 <div className="min-w-0 flex-1 text-left space-y-0.5">
                   <div className="truncate font-bold">
-                    {lastScanned.carrier}: {lastScanned.awb}
+                    {lastScanned.serviceLabel || lastScanned.carrier}: {lastScanned.awb}
                   </div>
                   <div className="text-[10px] text-[#97A3B4] truncate">
                     {lastScanned.barcodeFormat ? `${lastScanned.barcodeFormat} · ` : ''}
                     {lastScanned.validationStatus}
-                    {lastScanned.raw !== lastScanned.awb ? ` · RAW: ${lastScanned.raw}` : ''}
                   </div>
                 </div>
               </div>
@@ -262,89 +322,22 @@ export function CameraModal({
         )}
       </div>
 
-      <div className="bg-[#0F1318] border-t border-[#26303D] px-4 py-3 space-y-2.5">
-        <div className="max-w-md mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1" role="group" aria-label="Rozdzielczość kamery">
-            {(['720p', '1080p'] as const).map((res) => (
-              <button
-                key={res}
-                type="button"
-                onClick={() => handleResolutionChange(res)}
-                aria-pressed={resolution === res}
-                className={`min-h-[36px] px-2.5 rounded-lg border text-[12px] font-semibold ${
-                  resolution === res
-                    ? 'bg-[#6B9EC81F] border-[#6B9EC8] text-[#E3E8EF]'
-                    : 'bg-[#1B222C] border-[#26303D] text-[#8896AA]'
-                }`}
-              >
-                {res}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-1" role="group" aria-label="Tryb skanowania">
-            {([
-              { id: 'single', label: 'Pojedynczy' },
-              { id: 'continuous', label: 'Ciągły' },
-            ] as const).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => handleModeChange(m.id)}
-                aria-pressed={scanMode === m.id}
-                className={`min-h-[36px] px-2.5 rounded-lg border text-[12px] font-semibold ${
-                  scanMode === m.id
-                    ? 'bg-[#6B9EC81F] border-[#6B9EC8] text-[#E3E8EF]'
-                    : 'bg-[#1B222C] border-[#26303D] text-[#8896AA]'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="max-w-md mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <label htmlFor="cooldown-range" className="text-[12px] text-[#8896AA] whitespace-nowrap">
-              Odstęp: <span className="font-mono text-[#E3E8EF] tabular-nums">{cooldownSec}s</span>
-            </label>
-            <input
-              id="cooldown-range"
-              type="range"
-              min={1}
-              max={5}
-              step={1}
-              value={cooldownSec}
-              onChange={(e) => {
-                const sec = Number(e.target.value);
-                saveDevicePrefs({ scannerCooldownSec: sec });
-                onChangeCooldownSec(sec);
-              }}
-              className="w-24 accent-[#6B9EC8]"
-            />
-          </div>
-
-          {torchSupported && (
-            <button
-              type="button"
-              onClick={() => void toggleTorch()}
-              className={`min-h-[40px] px-3 rounded-xl border text-[12px] font-semibold flex items-center gap-1.5 transition-colors ${
-                torchOn
-                  ? 'bg-[#6B9EC81F] border-[#6B9EC8] text-[#E3E8EF]'
-                  : 'bg-[#1B222C] border-[#313E50] text-[#97A3B4]'
-              }`}
-              aria-pressed={torchOn}
-            >
-              {torchOn ? (
-                <FlashlightOff className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
-              ) : (
-                <Flashlight className="w-4 h-4" aria-hidden="true" />
-              )}
-              <span>Latarka</span>
-            </button>
-          )}
-        </div>
-      </div>
+      <CameraControlsBar
+        resolution={resolution}
+        scanMode={scanMode}
+        roiEnabled={roiEnabled}
+        cooldownSec={cooldownSec}
+        torchSupported={torchSupported}
+        torchOn={torchOn}
+        onResolutionChange={handleResolutionChange}
+        onModeChange={handleModeChange}
+        onToggleRoi={handleToggleRoi}
+        onChangeCooldownSec={(sec) => {
+          saveDevicePrefs({ scannerCooldownSec: sec });
+          onChangeCooldownSec(sec);
+        }}
+        onToggleTorch={() => void toggleTorch()}
+      />
     </div>
   );
 }

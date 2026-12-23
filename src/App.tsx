@@ -3,13 +3,7 @@ import { AppOverlays } from './components/AppOverlays';
 import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { ToastMessage } from './components/ToastBanner';
-import {
-  INITIAL_OPERATORS,
-  INITIAL_PRINTER_STATUS,
-  INITIAL_SYNC,
-  TITLES_GLOBAL,
-  TITLES_PACZKI,
-} from './config/appDefaults';
+import { INITIAL_OPERATORS, INITIAL_PRINTER_STATUS, INITIAL_SYNC, TITLES_GLOBAL, TITLES_PACZKI } from './config/appDefaults';
 import { isMockModeAllowed } from './config/env';
 import { DRAFT_KEYS } from './config/constants';
 import { loadDevicePrefs, saveDevicePrefs, subscribeDevicePrefs } from './config/devicePrefs';
@@ -28,29 +22,9 @@ import { useRepoSync } from './hooks/useRepoSync';
 import { computeGlobalDashboardSummary } from './services/gateSelectors';
 import { getWmsRepository, type GateStateSnapshot } from './services/repository';
 import { syncEngine } from './sync/syncEngine';
-import type {
-  Department,
-  GlobalTab,
-  PaczkiTab,
-  ShiftOperator,
-} from './types/auth';
-import type {
-  GateAuditEntry,
-  GateDelivery,
-  GateDispatch,
-  GateDispatchReopenEntry,
-  GateDispatchUnit,
-  GateDriver,
-  GatePhoto,
-  GateScopeFilter,
-  GateUnit,
-} from './types/gate';
-import {
-  PackageCarrier,
-  PackageSector,
-  type AtypicalRecord,
-  type PackageRecord,
-} from './types/packages';
+import type { Department, GlobalTab, PaczkiTab, ShiftOperator } from './types/auth';
+import type { GateAuditEntry, GateDelivery, GateDispatch, GateDispatchReopenEntry, GateDispatchUnit, GateDriver, GatePhoto, GateScopeFilter, GateUnit } from './types/gate';
+import { PackageSector, PackageStatus, type AtypicalRecord, type CarrierScanMode, type PackageRecord } from './types/packages';
 import type { SyncSnapshot } from './types/sync';
 import type { LocalPhotoRecord } from './types/t1AndBuffer';
 import { parseAwbInput } from './utils/awbValidator';
@@ -182,13 +156,13 @@ export default function App() {
   const handleHidFallback = useCallback(
     (code: string) => {
       if (department === 'PACZKI') {
-        const parsed = parseAwbInput(code);
+        const parsed = parseAwbInput(code, { singleScan: true });
         if (parsed.length > 0) {
           void pkgHandlers.handleScanSubmit(parsed, {
             sector: PackageSector.BRAK,
             multiEnabled: false,
             multiTotal: 1,
-            carrierOverride: 'ALL' as PackageCarrier | 'ALL',
+            carrierOverride: 'ALL' as CarrierScanMode,
           });
           return;
         }
@@ -196,6 +170,11 @@ export default function App() {
       notify('info', `Odczyt HID: ${code}`);
     },
     [department, pkgHandlers, notify],
+  );
+
+  const pendingPackagesCount = useMemo(
+    () => packages.filter((p) => !p.isDemoOrTest && p.status !== PackageStatus.WYDANE).length,
+    [packages],
   );
 
   useHidScanner(Boolean(auth.user) && hidEnabled, handleHidFallback);
@@ -238,6 +217,7 @@ export default function App() {
         department={department}
         paczkiTab={paczkiTab}
         globalTab={globalTab}
+        pendingPackagesCount={pendingPackagesCount}
         repoMode={repo.mode}
         statusLabelOverride={currentUser.authProvider === 'LOCAL_PASS' ? 'LOKALNY' : undefined}
         connection={syncSnap.connection}
@@ -287,6 +267,8 @@ export default function App() {
               userRole={currentUser.role}
               operatorName={activeOperator.name}
               onScanSubmit={pkgHandlers.handleScanSubmit}
+              onQuickIssueSector={pkgHandlers.handleQuickIssueToSector}
+              onCompleteMultiPack={pkgHandlers.handleCompleteMultiPack}
               onUndoLast={pkgHandlers.handleUndoLast}
               onAssignSector={pkgHandlers.handleAssignSector}
               onAssignStatus={pkgHandlers.handleAssignStatus}

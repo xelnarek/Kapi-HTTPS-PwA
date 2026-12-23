@@ -16,7 +16,7 @@ import {
   detectSectorAndStatusInText,
   normalizeSectorAndStatusHint,
 } from '../../utils/ocrFuzzy';
-import { parseDelimitedShorthandLine } from './buffer/sectorBatchParser';
+import { parseDelimitedShorthandLine, parsePackageFractionToken } from './buffer/sectorBatchParser';
 
 function makeBufferId(index: number): string {
   return `buf-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`;
@@ -54,6 +54,26 @@ function parsePositiveNumber(raw: string): number | null {
   if (!cleaned) return null;
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : null;
+}
+
+function parseColliCell(raw: string): number | null {
+  const frac = parsePackageFractionToken(raw);
+  if (frac !== null) return frac;
+  const num = parsePositiveNumber(raw);
+  return num !== null ? Math.round(num) : null;
+}
+
+function extractFractionColliFromRichLine(line: string): number | null {
+  const explicit = extractColliCount(line);
+  if (explicit !== null) return explicit;
+  const tokens = line.split(/[;,\s|\t]+/).filter(Boolean);
+  for (let i = 0; i < tokens.length; i++) {
+    const prev = i > 0 ? tokens[i - 1].toLowerCase() : '';
+    if (/^(?:data|date|dnia|dn\.?|termin|od|do):?$/.test(prev)) continue;
+    const frac = parsePackageFractionToken(tokens[i]);
+    if (frac !== null && frac >= 2) return frac;
+  }
+  return null;
 }
 
 function detectSectorInText(line: string, fallback: PackageSector): PackageSector {
@@ -236,7 +256,7 @@ export function parseBatchLines(
     }
 
     const tokens = parseAwbInput(line);
-    const colli = extractColliCount(line) ?? 1;
+    const colli = extractFractionColliFromRichLine(line) ?? 1;
     const weight = extractWeightKg(line) ?? 0;
     const sector = detectSectorInText(line, defaultSector);
     const status = detectStatusInText(line, defaultStatus);
@@ -335,8 +355,8 @@ export function parseStructuredRows(
     const sector = sectorCol >= 0 && row[sectorCol] ? detectSector(row[sectorCol], defaultSector) : detectSectorInText(rawLine, defaultSector);
     const status = statusCol >= 0 && row[statusCol] ? detectStatus(row[statusCol]) : detectStatusInText(rawLine, defaultStatus);
 
-    const parsedColli = colliCol >= 0 ? parsePositiveNumber(row[colliCol] ?? '') : null;
-    const colliTotal = Math.round(parsedColli ?? parsed.colliTotal ?? 1);
+    const parsedColli = colliCol >= 0 ? parseColliCell(row[colliCol] ?? '') : null;
+    const colliTotal = parsedColli ?? parsed.colliTotal ?? 1;
 
     const parsedWeight = weightCol >= 0 ? parsePositiveNumber(row[weightCol] ?? '') : null;
     const weightKg = Math.round((parsedWeight ?? parsed.weightKg ?? 0) * 100) / 100;

@@ -1,12 +1,8 @@
 import { useMemo, useState } from 'react';
-import { FileDown, FileJson, FolderPlus, Printer, Trash2 } from 'lucide-react';
 import { canRoleDelete, UserRole } from '../../config/roles';
 import type { PackageUpsertInput } from '../../services/repository';
 import {
-  ALL_SECTORS,
   CARRIER_LABELS,
-  PACKAGE_CARRIERS,
-  PACKAGE_STATUSES,
   PackageCarrier,
   PackageSector,
   PackageStatus,
@@ -17,6 +13,8 @@ import {
 import { buildSafeCsv, triggerCsvDownload } from '../../utils/csvSafe';
 import { WarehouseFormatters } from '../../utils/formatters';
 import type { ZebraDraftTarget } from '../zebra/useZebraState';
+import { DatabaseActionToolbar, type DbViewTab } from './DatabaseActionToolbar';
+import { DatabaseFilterBar } from './DatabaseFilterBar';
 import { DatabaseModals } from './DatabaseModals';
 import { DatabasePaginationBar } from './DatabasePaginationBar';
 import { DatabaseSearchBar } from './DatabaseSearchBar';
@@ -37,8 +35,6 @@ interface DatabaseTabProps {
   onNotify: (kind: 'ok' | 'warn' | 'err' | 'info', text: string) => void;
 }
 
-type DbViewTab = 'TO_SORT' | 'ISSUED_HISTORY';
-
 export function DatabaseTab({
   packages,
   uid,
@@ -58,6 +54,7 @@ export function DatabaseTab({
   const [carrierFilter, setCarrierFilter] = useState<PackageCarrier | 'ALL'>('ALL');
   const [sectorFilter, setSectorFilter] = useState<PackageSector | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<PackageStatus | 'ALL'>('ALL');
+  const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [sectorDialogOpen, setSectorDialogOpen] = useState(false);
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
@@ -68,6 +65,27 @@ export function DatabaseTab({
   const [detailId, setDetailId] = useState<string | null>(null);
   const [trackingAwb, setTrackingAwb] = useState<string | null>(null);
 
+  const realPackages = useMemo(() => packages.filter((p) => !p.isDemoOrTest), [packages]);
+  const toSortRecords = useMemo(
+    () => realPackages.filter((p) => p.status !== PackageStatus.WYDANE),
+    [realPackages],
+  );
+  const issuedRecords = useMemo(
+    () => realPackages.filter((p) => p.status === PackageStatus.WYDANE),
+    [realPackages],
+  );
+
+  const toSortColli = useMemo(
+    () => toSortRecords.reduce((s, p) => s + Math.max(1, p.colliTotal || 1), 0),
+    [toSortRecords],
+  );
+  const issuedColli = useMemo(
+    () => issuedRecords.reduce((s, p) => s + Math.max(1, p.colliTotal || 1), 0),
+    [issuedRecords],
+  );
+
+  const baseForTab = viewTab === 'ISSUED_HISTORY' ? issuedRecords : toSortRecords;
+
   const detailRecord = useMemo(
     () => (detailId ? packages.find((p) => p.id === detailId) ?? null : null),
     [detailId, packages],
@@ -75,9 +93,7 @@ export function DatabaseTab({
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return packages
-      .filter((p) => !p.isDemoOrTest)
-      .filter((p) => (viewTab === 'ISSUED_HISTORY' ? p.status === PackageStatus.WYDANE : p.status !== PackageStatus.WYDANE))
+    return baseForTab
       .filter((p) => (carrierFilter === 'ALL' ? true : p.carrier === carrierFilter))
       .filter((p) => (sectorFilter === 'ALL' ? true : p.sector === sectorFilter))
       .filter((p) => (statusFilter === 'ALL' ? true : p.status === statusFilter))
@@ -92,7 +108,7 @@ export function DatabaseTab({
           dateStr.includes(q)
         );
       });
-  }, [packages, viewTab, searchQuery, carrierFilter, sectorFilter, statusFilter]);
+  }, [baseForTab, searchQuery, carrierFilter, sectorFilter, statusFilter]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -157,131 +173,77 @@ export function DatabaseTab({
   const handleApplySector = async (targetSector: PackageSector) => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) {
-      onNotify('info', 'Najpierw zaznacz paczki na liście.');
+      onNotify('info', 'Najpierw kliknij ZAZNACZ i wybierz paczki na liście.');
       setSectorDialogOpen(false);
       return;
     }
     await onAssignSector(ids, targetSector);
     setSelectedIds(new Set());
+    setSelectionMode(false);
     setSectorDialogOpen(false);
   };
 
   const handleApplyStatus = async (targetStatus: PackageStatus) => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) {
-      onNotify('info', 'Najpierw zaznacz paczki na liście.');
+      onNotify('info', 'Najpierw kliknij ZAZNACZ i wybierz paczki na liście.');
       setStatusDialogOpen(false);
       return;
     }
     await onAssignStatus(ids, targetStatus);
     setSelectedIds(new Set());
+    setSelectionMode(false);
     setStatusDialogOpen(false);
   };
 
-  const chipClass = (active: boolean) =>
-    `min-h-[36px] px-2.5 rounded-lg border text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
-      active
-        ? 'bg-[#1B222C] border-[#6B9EC8] text-[#E3E8EF]'
-        : 'bg-[#141920] border-[#26303D] text-[#8896AA] hover:text-[#E3E8EF]'
-    }`;
+  const printCount = selectedIds.size > 0 ? selectedIds.size : filtered.length;
 
   return (
     <div className="space-y-3">
-      <DatabaseSummaryBar
-        packages={packages}
-        filteredAwbs={filtered.map((p) => p.awb)}
-        onCopyAll={() => void handleCopyAllFiltered()}
+      <DatabaseFilterBar
+        baseRecords={baseForTab}
+        viewTab={viewTab}
+        carrierFilter={carrierFilter}
+        sectorFilter={sectorFilter}
+        statusFilter={statusFilter}
+        onChangeCarrier={setCarrierFilter}
+        onChangeSector={setSectorFilter}
+        onChangeStatus={setStatusFilter}
       />
+
+      <DatabaseActionToolbar
+        viewTab={viewTab}
+        toSortCount={toSortRecords.length}
+        toSortColli={toSortColli}
+        issuedCount={issuedRecords.length}
+        issuedColli={issuedColli}
+        selectionMode={selectionMode}
+        printCount={printCount}
+        canDelete={canDelete}
+        onSelectViewTab={(tab) => {
+          setViewTab(tab);
+          if (tab === 'ISSUED_HISTORY') setStatusFilter('ALL');
+          setSelectedIds(new Set());
+        }}
+        onExportReport={handleExportReport}
+        onToggleSelectionMode={() => {
+          const next = !selectionMode;
+          setSelectionMode(next);
+          if (!next) setSelectedIds(new Set());
+        }}
+        onOpenPrint={handleOpenPrint}
+        onOpenClearConfirm={() => setClearConfirmOpen(true)}
+        onOpenMigration={() => setMigrationOpen(true)}
+      />
+
+      <DatabaseSummaryBar
+        filteredRecords={filtered}
+        selectedCount={selectedIds.size}
+        onCopyAll={() => void handleCopyAllFiltered()}
+        onOpenSectors={() => setSectorDialogOpen(true)}
+      />
+
       <DatabaseSearchBar value={searchQuery} onChange={setSearchQuery} />
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0F1318] border border-[#26303D]">
-        <button
-          type="button"
-          onClick={() => {
-            setViewTab('TO_SORT');
-            setSelectedIds(new Set());
-          }}
-          className={`min-h-[42px] px-2 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap truncate ${
-            viewTab === 'TO_SORT'
-              ? 'bg-[#1B222C] border border-[#6B9EC8] text-[#E3E8EF]'
-              : 'text-[#8896AA] hover:text-[#E3E8EF] border border-transparent'
-          }`}
-        >
-          DO ROZDZIELENIA
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setViewTab('ISSUED_HISTORY');
-            setSelectedIds(new Set());
-          }}
-          className={`min-h-[42px] px-2 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap truncate ${
-            viewTab === 'ISSUED_HISTORY'
-              ? 'bg-[#1B222C] border border-[#6B9EC8] text-[#E3E8EF]'
-              : 'text-[#8896AA] hover:text-[#E3E8EF] border border-transparent'
-          }`}
-        >
-          HISTORIA WYDANYCH
-        </button>
-      </div>
-
-      <div className="rounded-xl bg-[#0F1318] border border-[#26303D] p-2.5 space-y-2.5">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtr przewoźników">
-          <span className="text-[11px] text-[#8896AA] w-12 shrink-0">Firma</span>
-          <button type="button" onClick={() => setCarrierFilter('ALL')} className={chipClass(carrierFilter === 'ALL')}>Wszystkie</button>
-          {PACKAGE_CARRIERS.map((c) => (
-            <button key={c} type="button" onClick={() => setCarrierFilter(c)} className={chipClass(carrierFilter === c)}>{CARRIER_LABELS[c]}</button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtr sektorów">
-          <span className="text-[11px] text-[#8896AA] w-12 shrink-0">Sektor</span>
-          <button type="button" onClick={() => setSectorFilter('ALL')} className={chipClass(sectorFilter === 'ALL')}>Wszystkie</button>
-          {ALL_SECTORS.map((s) => (
-            <button key={s} type="button" onClick={() => setSectorFilter(s)} className={chipClass(sectorFilter === s)}>{SECTOR_LABELS[s]}</button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtr statusów">
-          <span className="text-[11px] text-[#8896AA] w-12 shrink-0">Status</span>
-          <button type="button" onClick={() => setStatusFilter('ALL')} className={chipClass(statusFilter === 'ALL')}>Wszystkie</button>
-          {PACKAGE_STATUSES.map((st) => (
-            <button key={st} type="button" onClick={() => setStatusFilter(st)} className={chipClass(statusFilter === st)}>{STATUS_LABELS[st]}</button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-        <button type="button" onClick={() => setSectorDialogOpen(true)} className="min-h-[44px] px-2.5 rounded-xl bg-[#1B222C] border border-[#313E50] hover:border-[#465870] text-[12px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-1.5">
-          <FolderPlus className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-          <span className="truncate">+ SEKTORY</span>
-        </button>
-
-        <button type="button" onClick={handleExportReport} className="min-h-[44px] px-2.5 rounded-xl bg-[#1B222C] border border-[#313E50] hover:border-[#465870] text-[12px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-1.5">
-          <FileDown className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-          <span className="truncate">RAPORT</span>
-        </button>
-
-        <button type="button" onClick={() => setMigrationOpen(true)} className="min-h-[44px] px-2.5 rounded-xl bg-[#1B222C] border border-[#313E50] hover:border-[#465870] text-[12px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-1.5">
-          <FileJson className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-          <span className="truncate">JSON v10</span>
-        </button>
-
-        <button type="button" onClick={handleOpenPrint} className="min-h-[44px] px-2.5 rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] text-[#0B0E12] text-[12px] font-bold flex items-center justify-center gap-1.5 transition-colors">
-          <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span className="truncate">DRUK</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={!canDelete}
-          title={canDelete ? 'Wyczyść bieżącą listę paczek' : 'Wymaga roli Kierownika lub Administratora'}
-          onClick={() => setClearConfirmOpen(true)}
-          className="col-span-2 sm:col-span-1 min-h-[44px] px-2.5 rounded-xl bg-[#141920] border border-[#E06C6C]/40 hover:bg-[#E06C6C]/12 text-[12px] font-semibold text-[#E06C6C] flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span className="truncate">WYCZYŚĆ</span>
-        </button>
-      </div>
 
       {selectedIds.size > 0 && (
         <div className="rounded-xl bg-[#1B222C] border border-[#6B9EC8]/60 p-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -307,11 +269,6 @@ export function DatabaseTab({
         </div>
       )}
 
-      <div className="flex items-center justify-between text-[12px] text-[#8896AA] px-0.5 tabular-nums">
-        <span>{WarehouseFormatters.formatPackageCount(filtered.length)}</span>
-        <span className="text-[#8896AA]">Dotknij paczkę, aby zobaczyć szczegóły</span>
-      </div>
-
       {filtered.length === 0 ? (
         <div className="rounded-xl bg-[#141920] border border-[#26303D] p-6 text-center text-[13px] text-[#8896AA]">
           Brak paczek spełniających wybrane filtry.
@@ -323,10 +280,14 @@ export function DatabaseTab({
               key={pkg.id}
               record={pkg}
               selected={selectedIds.has(pkg.id)}
+              selectionMode={selectionMode}
+              canDelete={canDelete}
               onToggleSelect={toggleSelect}
               onCopyAwb={(awb) => void handleCopyAwb(awb)}
+              onPrintLabel={(rec) => setPrintPreviewRecord(rec)}
               onOpenDetail={(rec) => setDetailId(rec.id)}
               onOpenTracking={(awb) => setTrackingAwb(awb)}
+              onDeleteSingle={(id) => void onDeletePackages([id])}
             />
           ))}
         </div>

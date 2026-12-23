@@ -26,7 +26,10 @@ export type ScanValidationStatus =
   | 'VALID_WARNING'
   | 'UNRECOGNIZED_CARRIER'
   | 'INVALID'
-  | 'NEEDS_CONFIRMATION';
+  | 'NEEDS_CONFIRMATION'
+  | 'AMBIGUOUS';
+
+export type CarrierScanMode = 'ALL' | 'DHL' | 'FEDEX';
 
 export const PACKAGE_CARRIERS: readonly PackageCarrier[] = [
   PackageCarrier.DHL,

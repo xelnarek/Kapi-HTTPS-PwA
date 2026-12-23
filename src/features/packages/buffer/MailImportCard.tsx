@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, FlaskConical, Inbox, Mail, RefreshCw, Server, Settings2, X } from 'lucide-react';
+import { Clock, Download, FlaskConical, Inbox, Mail, Settings2, SlidersHorizontal, Zap } from 'lucide-react';
 import {
   fetchServerImapEmails,
   fetchServerMailStatus,
@@ -8,6 +8,7 @@ import {
 } from '../../../services/ocrApiClient';
 import { PackageStatus } from '../../../types/packages';
 import { parseAwbInput, type ParsedAwbResult } from '../../../utils/awbValidator';
+import { IMAP_PRESETS, ImapConfigModal, type ImapMetaPrefs } from './ImapConfigModal';
 
 const MOCK_MAIL_SAMPLE = [
   'Temat: DTA awizacja przesyłek (MOCK)',
@@ -17,21 +18,6 @@ const MOCK_MAIL_SAMPLE = [
 ].join('\n');
 
 const IMAP_META_KEY = 'kapi_imap_meta_v1';
-
-interface ImapMetaPrefs {
-  preset: 'GMAIL' | 'OUTLOOK' | 'ONET_WP';
-  host: string;
-  port: string;
-  login: string;
-  subjectFilter: string;
-  unseenOnly: boolean;
-}
-
-const PRESETS: Record<ImapMetaPrefs['preset'], { label: string; host: string; port: string }> = {
-  GMAIL: { label: 'Gmail (993)', host: 'imap.gmail.com', port: '993' },
-  OUTLOOK: { label: 'Outlook (993)', host: 'outlook.office365.com', port: '993' },
-  ONET_WP: { label: 'Onet / WP', host: 'poczta.onet.pl', port: '993' },
-};
 
 function loadImapMeta(): ImapMetaPrefs {
   try {
@@ -50,27 +36,20 @@ function loadImapMeta(): ImapMetaPrefs {
   } catch {
     // ignore
   }
-  return {
-    preset: 'GMAIL',
-    host: 'imap.gmail.com',
-    port: '993',
-    login: '',
-    subjectFilter: '',
-    unseenOnly: false,
-  };
+  return { preset: 'GMAIL', host: 'imap.gmail.com', port: '993', login: '', subjectFilter: '', unseenOnly: false };
 }
 
 interface MailImportCardProps {
-  defaultStatus: PackageStatus;
+  sectionStatus: PackageStatus;
   busy: boolean;
   onChangeStatus: (st: PackageStatus) => void;
-  onPickEml: (target: 'BUFFER' | 'DB') => void;
-  onServerMailAwbs?: (awbs: ParsedAwbResult[], target: 'BUFFER' | 'DB') => void;
+  onPickEml: (target: 'BUFFER' | 'DB', status: PackageStatus) => void;
+  onServerMailAwbs?: (awbs: ParsedAwbResult[], target: 'BUFFER' | 'DB', status: PackageStatus) => void;
   onNotify: (kind: 'ok' | 'warn' | 'err' | 'info', text: string) => void;
 }
 
 export function MailImportCard({
-  defaultStatus,
+  sectionStatus,
   busy,
   onChangeStatus,
   onPickEml,
@@ -88,7 +67,7 @@ export function MailImportCard({
     });
   }, []);
 
-  const handleFetchServerImap = async () => {
+  const handleFetchServerImap = async (target: 'DB' | 'BUFFER') => {
     setFetchingImap(true);
     try {
       const res = await fetchServerImapEmails({
@@ -103,7 +82,7 @@ export function MailImportCard({
         onNotify('info', `Przeskanowano ${res.messagesCount} wiadomości IMAP — brak nowych AWB.`);
         return;
       }
-      onServerMailAwbs?.(res.awbs, 'BUFFER');
+      onServerMailAwbs?.(res.awbs, target, sectionStatus);
     } finally {
       setFetchingImap(false);
     }
@@ -129,12 +108,8 @@ export function MailImportCard({
       onNotify('warn', 'Brak poprawnych numerów AWB w wiadomości przykładowej.');
       return;
     }
-    if (onServerMailAwbs) {
-      onServerMailAwbs(parsed, 'BUFFER');
-      onNotify('info', `Załadowano ${parsed.length} testowe AWB z maila (tryb MOCK — bez połączenia IMAP).`);
-    } else {
-      onNotify('warn', 'Brak podpiętego odbiornika dla wiadomości MOCK.');
-    }
+    onServerMailAwbs?.(parsed, 'BUFFER', sectionStatus);
+    onNotify('info', `Załadowano ${parsed.length} testowe AWB z maila (tryb MOCK — bez połączenia IMAP).`);
   };
 
   const handleSaveMeta = () => {
@@ -147,87 +122,75 @@ export function MailImportCard({
     onNotify('info', 'Zapisano filtr skrzynki (bez haseł w przeglądarce — poświadczenia są po stronie serwera).');
   };
 
-  const applyPreset = (preset: ImapMetaPrefs['preset']) => {
-    setMeta((prev) => ({
-      ...prev,
-      preset,
-      host: PRESETS[preset].host,
-      port: PRESETS[preset].port,
-    }));
-  };
+  const statusLabel = sectionStatus === PackageStatus.ZOSTAJE ? 'ZOSTAJE' : 'OCZEKIWANIE';
+  const statusShort = sectionStatus === PackageStatus.ZOSTAJE ? 'ZOST.' : 'OCZ.';
+  const accountSummary = serverStatus?.imapConfigured
+    ? `${meta.login ? `${meta.login} · ` : ''}${serverStatus.imapHost}`
+    : `${meta.login ? `${meta.login} (${meta.host}:${meta.port})` : `${meta.host}:${meta.port}`} · Brak zmiennych IMAP_* na serwerze`;
 
   return (
     <>
-      <section className="rounded-xl bg-[#141920] border border-[#26303D] p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="rounded-xl bg-[#141920] border border-[#26303D] p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Mail className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-[#E3E8EF]">
-              Import z poczty (.eml / IMAP)
+            <span className="w-8 h-8 rounded-lg bg-[#0F1318] border border-[#26303D] flex items-center justify-center shrink-0">
+              <Mail className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+            </span>
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-[#E3E8EF] leading-tight">
+              Automatyczny import z poczty (IMAP)
             </h3>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              disabled={busy || fetchingImap}
-              onClick={handleMockMailImport}
-              title="Załaduj przykładowego maila z DHL i FedEx (tryb MOCK)"
-              className="min-h-[34px] px-2 rounded-lg bg-[#1B222C] border border-[#D6983A]/50 text-[11px] font-semibold text-[#D6983A] hover:border-[#D6983A] flex items-center gap-1 disabled:opacity-45"
-            >
-              <FlaskConical className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>MOCK</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy || fetchingImap}
-              onClick={() => void handleFetchServerImap()}
-              className="min-h-[34px] px-2.5 rounded-lg bg-[#1B222C] border border-[#6B9EC8]/60 text-[11px] font-semibold text-[#E3E8EF] flex items-center gap-1 disabled:opacity-45"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-[#6B9EC8] ${fetchingImap ? 'animate-spin' : ''}`} aria-hidden="true" />
-              <span>IMAP</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              className="min-h-[34px] px-2.5 rounded-lg bg-[#1B222C] border border-[#313E50] text-[11px] font-semibold text-[#97A3B4] hover:text-[#E3E8EF] flex items-center gap-1"
-            >
-              <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Serwer</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            aria-label="Ustawienia serwera IMAP"
+            className="min-h-[36px] min-w-[36px] rounded-lg bg-[#1B222C] border border-[#313E50] text-[#97A3B4] hover:text-[#E3E8EF] flex items-center justify-center shrink-0"
+          >
+            <Settings2 className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="text-[#E3E8EF]/90 truncate min-w-0">{accountSummary}</span>
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="min-h-[30px] px-2 rounded-lg bg-[#0F1318] border border-[#26303D] hover:border-[#6B9EC8] text-[11px] font-semibold text-[#E3E8EF] flex items-center gap-1 shrink-0"
+          >
+            <SlidersHorizontal className="w-3 h-3 text-[#6B9EC8]" aria-hidden="true" />
+            <span>SERWER / HASŁO</span>
+          </button>
         </div>
 
         <p className="text-[11px] text-[#8896AA] leading-snug">
-          {serverStatus?.imapConfigured
-            ? `IMAP TLS 993 skonfigurowany na serwerze (${serverStatus.imapHost}).`
-            : `${meta.host}:${meta.port} · Brak zmiennych IMAP_* na serwerze — użyj przycisku IMAP po ich ustawieniu lub wczytaj plik .eml.`}
+          Pobiera wiadomości i załączniki z awizacją bezpośrednio ze skrzynki pocztowej.
         </p>
 
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => onChangeStatus(PackageStatus.OCZEKIWANIE)}
-            aria-pressed={defaultStatus === PackageStatus.OCZEKIWANIE}
-            className={`min-h-[38px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 ${
-              defaultStatus === PackageStatus.OCZEKIWANIE
+            aria-pressed={sectionStatus === PackageStatus.OCZEKIWANIE}
+            className={`min-h-[40px] px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+              sectionStatus === PackageStatus.OCZEKIWANIE
                 ? 'bg-[#D6983A]/15 border-[#D6983A] text-[#E3E8EF]'
                 : 'bg-[#0F1318] border-[#26303D] text-[#8896AA]'
             }`}
           >
-            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>OCZEKIWANIE</span>
           </button>
           <button
             type="button"
             onClick={() => onChangeStatus(PackageStatus.ZOSTAJE)}
-            aria-pressed={defaultStatus === PackageStatus.ZOSTAJE}
-            className={`min-h-[38px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 ${
-              defaultStatus === PackageStatus.ZOSTAJE
+            aria-pressed={sectionStatus === PackageStatus.ZOSTAJE}
+            className={`min-h-[40px] px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+              sectionStatus === PackageStatus.ZOSTAJE
                 ? 'bg-[#6B9EC8]/20 border-[#6B9EC8] text-[#E3E8EF]'
                 : 'bg-[#0F1318] border-[#26303D] text-[#8896AA]'
             }`}
           >
-            <Inbox className="w-3.5 h-3.5" aria-hidden="true" />
+            <Inbox className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>ZOSTAJE</span>
           </button>
         </div>
@@ -235,147 +198,84 @@ export function MailImportCard({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            disabled={busy}
-            onClick={() => onPickEml('DB')}
-            className="min-h-[42px] px-2 rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-45 text-[#0B0E12] text-[12px] font-bold truncate"
+            disabled={busy || fetchingImap}
+            onClick={() => void handleFetchServerImap('DB')}
+            className="min-h-[42px] px-2 rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-45 text-[#0B0E12] text-[12px] font-bold flex items-center justify-center gap-1.5 truncate"
           >
-            {busy ? 'Czytam .eml…' : `.EML → BAZA (${defaultStatus === PackageStatus.ZOSTAJE ? 'ZOST.' : 'OCZ.'})`}
+            <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              {fetchingImap ? (
+                'Pobieram…'
+              ) : (
+                <>
+                  ODBIERZ (
+                  <span className="sm:hidden">{statusShort}</span>
+                  <span className="hidden sm:inline">{statusLabel}</span>
+                  )
+                </>
+              )}
+            </span>
           </button>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => onPickEml('BUFFER')}
-            className="min-h-[42px] px-2 rounded-xl bg-[#1B222C] hover:bg-[#232C38] border border-[#313E50] disabled:opacity-45 text-[#E3E8EF] text-[12px] font-semibold truncate"
+            disabled={busy || fetchingImap}
+            onClick={() => void handleFetchServerImap('BUFFER')}
+            className="min-h-[42px] px-2 rounded-xl bg-[#1B222C] hover:bg-[#232C38] border border-[#313E50] disabled:opacity-45 text-[#E3E8EF] text-[12px] font-semibold flex items-center justify-center gap-1.5 truncate"
           >
-            .EML → DO BUFORA
+            <Download className="w-3.5 h-3.5 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+            <span className="truncate">DO BUFORA</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 border-t border-[#26303D]/70">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onPickEml('DB', sectionStatus)}
+              className="min-h-[32px] px-2 rounded-lg bg-[#0F1318] border border-[#26303D] hover:border-[#6B9EC8] text-[11px] font-semibold text-[#97A3B4] hover:text-[#E3E8EF] disabled:opacity-45"
+            >
+              {busy ? 'Czytam .eml…' : `.EML → BAZA (${statusShort})`}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onPickEml('BUFFER', sectionStatus)}
+              className="min-h-[32px] px-2 rounded-lg bg-[#0F1318] border border-[#26303D] hover:border-[#6B9EC8] text-[11px] font-semibold text-[#97A3B4] hover:text-[#E3E8EF] disabled:opacity-45"
+            >
+              .EML → BUFOR
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={busy || fetchingImap}
+            onClick={handleMockMailImport}
+            title="Załaduj przykładowego maila z DHL i FedEx (tryb MOCK)"
+            className="min-h-[32px] px-2 rounded-lg bg-[#0F1318] border border-[#D6983A]/45 text-[11px] font-semibold text-[#D6983A] hover:border-[#D6983A] flex items-center gap-1 disabled:opacity-45"
+          >
+            <FlaskConical className="w-3 h-3" aria-hidden="true" />
+            <span>MOCK</span>
           </button>
         </div>
       </section>
 
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#0B0E12]/80 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="imap-meta-title"
-          data-hid-block="true"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-[#1B222C] border border-[#313E50] p-4 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Server className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
-                <h2 id="imap-meta-title" className="text-[15px] font-bold text-[#E3E8EF]">
-                  Konfiguracja poczty IMAP (szablon)
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#8896AA] hover:text-[#E3E8EF]"
-                aria-label="Zamknij"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {(Object.keys(PRESETS) as Array<ImapMetaPrefs['preset']>).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => applyPreset(key)}
-                  className={`min-h-[36px] px-1.5 rounded-lg border text-[11px] font-semibold ${
-                    meta.preset === key
-                      ? 'bg-[#6B9EC8]/20 border-[#6B9EC8] text-[#E3E8EF]'
-                      : 'bg-[#0F1318] border-[#26303D] text-[#8896AA]'
-                  }`}
-                >
-                  {PRESETS[key].label}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <label className="col-span-2 space-y-1">
-                <span className="block text-[11px] text-[#8896AA]">Serwer IMAP</span>
-                <input
-                  value={meta.host}
-                  onChange={(e) => setMeta((p) => ({ ...p, host: e.target.value }))}
-                  className="w-full min-h-[40px] rounded-lg bg-[#0F1318] border border-[#313E50] px-2.5 text-[12px] text-[#E3E8EF]"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="block text-[11px] text-[#8896AA]">Port</span>
-                <input
-                  value={meta.port}
-                  onChange={(e) => setMeta((p) => ({ ...p, port: e.target.value.replace(/[^\d]/g, '').slice(0, 5) }))}
-                  className="w-full min-h-[40px] rounded-lg bg-[#0F1318] border border-[#313E50] px-2.5 font-mono text-[12px] text-[#E3E8EF]"
-                />
-              </label>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="block text-[11px] text-[#8896AA]">Login / e-mail (opcjonalnie, tylko opisowo)</span>
-              <input
-                type="email"
-                value={meta.login}
-                placeholder="np. login skrzynki IMAP"
-                onChange={(e) => setMeta((p) => ({ ...p, login: e.target.value }))}
-                className="w-full min-h-[40px] rounded-lg bg-[#0F1318] border border-[#313E50] px-2.5 text-[12px] text-[#E3E8EF] placeholder:text-[#6E7D92]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="block text-[11px] text-[#8896AA]">Filtr tematu / treści</span>
-              <input
-                value={meta.subjectFilter}
-                placeholder="np. DTA numery paczek"
-                onChange={(e) => setMeta((p) => ({ ...p, subjectFilter: e.target.value }))}
-                className="w-full min-h-[40px] rounded-lg bg-[#0F1318] border border-[#313E50] px-2.5 text-[12px] text-[#E3E8EF] placeholder:text-[#6E7D92]"
-              />
-            </label>
-
-            <label className="flex items-center gap-2 text-[11px] text-[#97A3B4] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={meta.unseenOnly}
-                onChange={(e) => setMeta((p) => ({ ...p, unseenOnly: e.target.checked }))}
-                className="w-3.5 h-3.5 accent-[#6B9EC8]"
-              />
-              <span>Pobieraj wyłącznie nieprzeczytane wiadomości (UNSEEN)</span>
-            </label>
-
-            <div className="rounded-lg bg-[#0F1318] border border-[#D6983A]/40 p-2.5 text-[11px] text-[#97A3B4] leading-snug">
-              <strong className="text-[#D6983A]">Bezpieczeństwo PWA:</strong> aplikacja przeglądarkowa nie zapisuje hasła poczty w pamięci urządzenia. Poświadczenia IMAP/SMTP ustawia się po stronie serwera.
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="min-h-[42px] rounded-xl bg-[#232C38] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF]"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                disabled={fetchingImap}
-                onClick={() => void handleTestServerImap()}
-                className="min-h-[42px] rounded-xl bg-[#141920] border border-[#6B9EC8]/60 text-[12px] font-semibold text-[#6B9EC8] disabled:opacity-45"
-              >
-                Test IMAP
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveMeta}
-                className="min-h-[42px] rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] text-[#0B0E12] text-[12px] font-bold"
-              >
-                Zapisz
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ImapConfigModal
+        open={modalOpen}
+        meta={meta}
+        fetchingImap={fetchingImap}
+        onChangeMeta={setMeta}
+        onApplyPreset={(preset) =>
+          setMeta((prev) => ({
+            ...prev,
+            preset,
+            host: IMAP_PRESETS[preset].host,
+            port: IMAP_PRESETS[preset].port,
+          }))
+        }
+        onTestImap={() => void handleTestServerImap()}
+        onSave={handleSaveMeta}
+        onClose={() => setModalOpen(false)}
+      />
     </>
   );
 }

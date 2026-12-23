@@ -1,18 +1,22 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { ToastMessage } from '../components/ToastBanner';
 import { canRoleDelete, type UserRole } from '../config/roles';
-import { processScanBatch } from '../features/packages/scanHandler';
+import {
+  clearScanOverlayCache,
+  processScanBatch,
+  type ProcessScanOutcome,
+} from '../features/packages/scanHandler';
 import type { WmsRepository } from '../services/repository';
 import {
-  PackageCarrier,
   PackageSector,
   PackageStatus,
   SECTOR_LABELS,
   STATUS_LABELS,
+  type CarrierScanMode,
   type PackageRecord,
 } from '../types/packages';
 import type { ParsedAwbResult } from '../utils/awbValidator';
-import { triggerScanFeedback, type FeedbackKind } from '../utils/feedback';
+import { triggerScanFeedback } from '../utils/feedback';
 
 interface UsePackageHandlersArgs {
   uid: string | undefined;
@@ -31,6 +35,11 @@ export function usePackageHandlers({
   repo,
   notify,
 }: UsePackageHandlersArgs) {
+  const packagesRef = useRef<readonly PackageRecord[]>(packages);
+  useEffect(() => {
+    packagesRef.current = packages;
+  }, [packages]);
+
   const handleScanSubmit = useCallback(
     async (
       items: ParsedAwbResult[],
@@ -38,11 +47,29 @@ export function usePackageHandlers({
         sector: PackageSector;
         multiEnabled: boolean;
         multiTotal: number;
-        carrierOverride: PackageCarrier | 'ALL';
+        carrierOverride: CarrierScanMode;
         defaultStatus?: PackageStatus;
       },
-    ): Promise<FeedbackKind> => {
-      if (!uid) return 'err';
+    ): Promise<ProcessScanOutcome> => {
+      if (!uid) {
+        return {
+          feedback: 'err',
+          detail: {
+            kind: 'err',
+            timestamp: Date.now(),
+            headline: 'BRAK SESJI',
+            subtitle: 'Zaloguj się ponownie, aby skanować paczki.',
+            awb: items[0]?.awb ?? '',
+            carrier: items[0]?.carrier ?? ('INNE' as PackageRecord['carrier']),
+            serviceLabel: 'SESJA',
+            status: PackageStatus.ZOSTAJE,
+            sector: opts.sector,
+            colliScanned: 0,
+            colliTotal: 1,
+            isComplete: false,
+          },
+        };
+      }
       return processScanBatch({
         items,
         sector: opts.sector,
@@ -50,17 +77,69 @@ export function usePackageHandlers({
         multiTotal: opts.multiTotal,
         carrierOverride: opts.carrierOverride,
         defaultStatus: opts.defaultStatus,
-        packages,
+        packages: packagesRef.current,
         repo,
         uid,
         operatorName,
         onNotify: notify,
       });
     },
-    [uid, packages, repo, operatorName, notify],
+    [uid, repo, operatorName, notify],
+  );
+
+  const handleQuickIssueToSector = useCallback(
+    async (pkg: PackageRecord, targetSector: PackageSector): Promise<PackageRecord | null> => {
+      if (!uid) return null;
+      const saved = await repo.upsertPackage({
+        id: pkg.id,
+        awb: pkg.awb,
+        carrier: pkg.carrier,
+        sector: targetSector,
+        status: PackageStatus.WYDANE,
+        colliTotal: Math.max(1, pkg.colliTotal),
+        colliScanned: Math.max(1, pkg.colliTotal),
+        weightKg: pkg.weightKg,
+        isMulti: pkg.isMulti || pkg.colliTotal > 1,
+        notes: pkg.notes,
+        createdByUid: pkg.createdByUid,
+        updatedByUid: uid,
+        operatorName,
+      });
+      triggerScanFeedback('ok', SECTOR_LABELS[targetSector]);
+      notify('ok', `Wydano ${pkg.awb} -> ${SECTOR_LABELS[targetSector]} (${saved.colliScanned}/${saved.colliTotal} szt.).`);
+      return saved;
+    },
+    [uid, repo, operatorName, notify],
+  );
+
+  const handleCompleteMultiPack = useCallback(
+    async (pkg: PackageRecord): Promise<PackageRecord | null> => {
+      if (!uid) return null;
+      const total = Math.max(1, pkg.colliTotal);
+      const saved = await repo.upsertPackage({
+        id: pkg.id,
+        awb: pkg.awb,
+        carrier: pkg.carrier,
+        sector: pkg.sector,
+        status: pkg.status,
+        colliTotal: total,
+        colliScanned: total,
+        weightKg: pkg.weightKg,
+        isMulti: total > 1,
+        notes: pkg.notes,
+        createdByUid: pkg.createdByUid,
+        updatedByUid: uid,
+        operatorName,
+      });
+      triggerScanFeedback('ok', `Całość ${total} z ${total}`);
+      notify('ok', `Potwierdzono całość wielopaczki ${pkg.awb}: ${total}/${total} szt.`);
+      return saved;
+    },
+    [uid, repo, operatorName, notify],
   );
 
   const handleUndoLast = useCallback(async () => {
+    clearScanOverlayCache();
     const reverted = await repo.undoLastScan(operatorName);
     if (reverted) {
       triggerScanFeedback('warn', 'Cofnięto');
@@ -95,6 +174,7 @@ export function usePackageHandlers({
         notify('warn', 'Usuwanie paczek wymaga roli Kierownika lub Administratora.');
         return;
       }
+      clearScanOverlayCache();
       await repo.deletePackages(ids, uid, operatorName);
       notify('info', `Usunięto ${ids.length} paczek.`);
     },
@@ -107,12 +187,15 @@ export function usePackageHandlers({
       notify('warn', 'Czyszczenie listy paczek wymaga roli Kierownika lub Administratora.');
       return;
     }
+    clearScanOverlayCache();
     await repo.clearPackages(uid, operatorName);
     notify('info', 'Wyczyszczono listę paczek.');
   }, [uid, userRole, repo, operatorName, notify]);
 
   return {
     handleScanSubmit,
+    handleQuickIssueToSector,
+    handleCompleteMultiPack,
     handleUndoLast,
     handleAssignSector,
     handleAssignStatus,

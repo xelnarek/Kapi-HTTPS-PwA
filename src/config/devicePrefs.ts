@@ -98,3 +98,25 @@ export function subscribeDevicePrefs(listener: PrefsListener): () => void {
     listeners.delete(listener);
   };
 }
+
+const CAMERA_ROI_KEY = 'kapi_camera_roi_v1';
+
+export function loadCameraRoiEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const val = window.localStorage.getItem(CAMERA_ROI_KEY);
+    return val === null ? true : val === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function saveCameraRoiEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CAMERA_ROI_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+

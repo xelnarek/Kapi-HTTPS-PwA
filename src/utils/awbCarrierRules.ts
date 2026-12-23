@@ -153,10 +153,44 @@ export function classifyNumericAwb(
     };
   }
 
-  // 5. FedEx 12, 15, 20, 22 cyfry (wyklucz 0034/00/01 GS1 DHL)
+  // 4b. FedEx Ground: 11 cyfr poza kontekstem GLS (i niebędące numerem telefonu)
+  if (cleaned.length === 11 && !isGs1Prefix) {
+    const idx = fullContext.indexOf(rawToken);
+    const nearby = idx >= 0
+      ? fullContext.slice(Math.max(0, idx - 18), idx + rawToken.length + 6)
+      : fullContext;
+    if (PHONE_CONTEXT_RE.test(nearby)) {
+      return {
+        raw: rawToken,
+        awb: cleaned,
+        carrier: PackageCarrier.INNE,
+        valid: false,
+        validationStatus: 'INVALID',
+        colliTotal,
+        weightKg,
+        error: 'Odrzucono numer w kontekście telefonicznym (tel/kom/+48).',
+      };
+    }
+    return {
+      raw: rawToken,
+      awb: cleaned,
+      carrier: PackageCarrier.FEDEX,
+      valid: true,
+      validationStatus: 'NEEDS_CONFIRMATION',
+      colliTotal,
+      weightKg,
+      warning: 'Numer 11-cyfrowy FedEx Ground — sprawdź etykietę (brak publicznej sumy kontrolnej).',
+    };
+  }
+
+  // 5. FedEx 12, 15, 20, 22 cyfry (wyklucz 0034 GS1 oraz 20/22-cyfrowe 00/01 GS1 DHL)
+  const isFedexNonGs1 =
+    cleaned.length === 12 || cleaned.length === 15
+      ? !cleaned.startsWith('0034')
+      : !isGs1Prefix;
   if (
     (cleaned.length === 12 || cleaned.length === 15 || cleaned.length === 20 || cleaned.length === 22) &&
-    !isGs1Prefix
+    isFedexNonGs1
   ) {
     let warning: string | undefined;
     if (cleaned.length === 12 && !checkFedex12(cleaned)) {

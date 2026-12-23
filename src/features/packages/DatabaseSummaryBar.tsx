@@ -1,69 +1,58 @@
-import { Copy } from 'lucide-react';
-import { PackageStatus, type PackageRecord } from '../../types/packages';
-import { WarehouseFormatters } from '../../utils/formatters';
+import { Copy, FolderPlus, ShieldCheck } from 'lucide-react';
+import type { PackageRecord } from '../../types/packages';
 
 interface DatabaseSummaryBarProps {
-  packages: readonly PackageRecord[];
-  filteredAwbs: readonly string[];
+  filteredRecords: readonly PackageRecord[];
+  selectedCount: number;
   onCopyAll: () => void;
+  onOpenSectors: () => void;
 }
 
 export function DatabaseSummaryBar({
-  packages,
-  filteredAwbs,
+  filteredRecords,
+  selectedCount,
   onCopyAll,
+  onOpenSectors,
 }: DatabaseSummaryBarProps) {
-  const real = packages.filter((p) => !p.isDemoOrTest);
-  const inBuffer = real.filter((p) => p.status !== PackageStatus.WYDANE);
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const issuedToday = real.filter(
-    (p) => p.status === PackageStatus.WYDANE && p.updatedAt >= todayStart.getTime(),
-  );
-
-  const bufColli = inBuffer.reduce((s, p) => s + (p.colliTotal || 1), 0);
-  const bufWeight = inBuffer.reduce((s, p) => s + (p.weightKg > 0 ? p.weightKg : 0), 0);
-  const issColli = issuedToday.reduce((s, p) => s + (p.colliTotal || 1), 0);
-  const issWeight = issuedToday.reduce((s, p) => s + (p.weightKg > 0 ? p.weightKg : 0), 0);
+  const totalPackages = filteredRecords.length;
+  const totalColli = filteredRecords.reduce((s, p) => s + Math.max(1, p.colliTotal || 1), 0);
+  const copyCount = selectedCount > 0 ? selectedCount : totalPackages;
 
   return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-xl bg-[#141920] border border-[#26303D] p-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8896AA]">
-            W buforze
-          </div>
-          <div className="mt-0.5 text-[15px] font-bold text-[#E3E8EF] tabular-nums">
-            {WarehouseFormatters.formatPackageCount(inBuffer.length)}
-          </div>
-          <div className="text-[11px] text-[#97A3B4] tabular-nums">
-            {bufColli} colli · {WarehouseFormatters.formatWeightOrDash(bufWeight)}
-          </div>
+    <section
+      aria-label="Kopiowanie AWB dla Administratora"
+      className="rounded-2xl bg-[#141920] border border-[#26303D] p-3 space-y-2.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#97A3B4]">
+          <ShieldCheck className="w-4 h-4 text-[#9E8EE8] shrink-0" aria-hidden="true" />
+          <span>KOPIOWANIE AWB DLA ADMINISTRATORA</span>
         </div>
-
-        <div className="rounded-xl bg-[#141920] border border-[#3BB273]/35 p-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#3BB273]">
-            Wydane dzisiaj
-          </div>
-          <div className="mt-0.5 text-[15px] font-bold text-[#E3E8EF] tabular-nums">
-            {WarehouseFormatters.formatPackageCount(issuedToday.length)}
-          </div>
-          <div className="text-[11px] text-[#97A3B4] tabular-nums">
-            {issColli} colli · {WarehouseFormatters.formatWeightOrDash(issWeight)}
-          </div>
-        </div>
+        <span className="font-mono text-[11px] text-[#97A3B4] tabular-nums shrink-0">
+          {totalPackages} przesyłek ({totalColli} szt)
+        </span>
       </div>
 
-      {filteredAwbs.length > 0 && (
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
+          disabled={copyCount === 0}
           onClick={onCopyAll}
-          className="w-full min-h-[38px] px-3 rounded-xl bg-[#141920] hover:bg-[#1B222C] border border-[#26303D] text-[12px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-1.5 tabular-nums"
+          className="min-h-[44px] px-2.5 rounded-xl bg-[#1B222C] border border-[#9E8EE8]/55 hover:border-[#9E8EE8] disabled:opacity-40 text-[12px] font-bold text-[#E3E8EF] flex items-center justify-center gap-1.5 tabular-nums transition-colors"
         >
-          <Copy className="w-3.5 h-3.5 text-[#6B9EC8]" aria-hidden="true" />
-          <span>Kopiuj numery ({filteredAwbs.length})</span>
+          <Copy className="w-3.5 h-3.5 text-[#9E8EE8] shrink-0" aria-hidden="true" />
+          <span className="truncate">KOPIUJ NUMERY ({copyCount})</span>
         </button>
-      )}
-    </div>
+
+        <button
+          type="button"
+          onClick={onOpenSectors}
+          className="min-h-[44px] px-2.5 rounded-xl bg-[#0F1318] border border-[#26303D] hover:border-[#6B9EC8] text-[12px] font-bold text-[#E3E8EF] flex items-center justify-center gap-1.5 transition-colors"
+        >
+          <FolderPlus className="w-3.5 h-3.5 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+          <span className="truncate">+ SEKTORY</span>
+        </button>
+      </div>
+    </section>
   );
 }

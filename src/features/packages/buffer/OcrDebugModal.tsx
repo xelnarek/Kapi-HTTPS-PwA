@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { AlertTriangle, ClipboardPaste, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ClipboardPaste, Compass, Sparkles, X } from 'lucide-react';
+import { SECTOR_LABELS, STATUS_LABELS } from '../../../types/packages';
 import { parseAwbInput, type ParsedAwbResult } from '../../../utils/awbValidator';
 import type { FusedOcrCandidate } from '../../../utils/ocrFusion';
+import { parseSectorAssignments } from './sectorBatchParser';
 
 export interface OcrDebugPayload {
   title: string;
+  mode?: 'PACKAGES' | 'SECTORS';
   previewDataUrl?: string;
   binaryPreviewUrl?: string;
   dimensionsLabel?: string;
@@ -18,10 +21,11 @@ export interface OcrDebugPayload {
 interface OcrDebugModalProps {
   payload: OcrDebugPayload | null;
   onSendToBuffer: (items: ParsedAwbResult[]) => void;
+  onApplySectors?: (text: string) => void;
   onClose: () => void;
 }
 
-export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModalProps) {
+export function OcrDebugModal({ payload, onSendToBuffer, onApplySectors, onClose }: OcrDebugModalProps) {
   const [editedText, setEditedText] = useState(payload?.rawText ?? '');
   const [lastPayload, setLastPayload] = useState<OcrDebugPayload | null>(payload);
   const [showBinary, setShowBinary] = useState(false);
@@ -34,6 +38,8 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
 
   if (!payload) return null;
 
+  const isSectorMode = payload.mode === 'SECTORS';
+  const sectorPreview = isSectorMode ? parseSectorAssignments(editedText) : null;
   const parsedFromText = parseAwbInput(editedText);
   const effectiveCandidates =
     editedText.trim() === payload.rawText.trim() && payload.candidates.length > 0
@@ -63,7 +69,11 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
       <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#1B222C] border border-[#313E50] p-4 shadow-2xl space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+            {isSectorMode ? (
+              <Compass className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+            ) : (
+              <Sparkles className="w-4 h-4 text-[#6B9EC8] shrink-0" aria-hidden="true" />
+            )}
             <h2 id="ocr-debug-title" className="text-[15px] font-bold text-[#E3E8EF] truncate">
               {payload.title}
             </h2>
@@ -81,7 +91,7 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
         {payload.requiresConfirmation && (
           <div className="rounded-lg bg-[#2A2013] border border-[#D6983A]/60 p-2.5 flex items-start gap-2 text-[11px] text-[#F2D399]">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#D6983A]" aria-hidden="true" />
-            <span>Niska pewność odczytu lub niezweryfikowany przewoźnik — sprawdź numery przed dodaniem do bufora.</span>
+            <span>Niska pewność odczytu lub niezweryfikowany przewoźnik — sprawdź numery przed zapisem.</span>
           </div>
         )}
 
@@ -119,7 +129,7 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="ocr-raw-text" className="text-[11px] font-semibold text-[#97A3B4]">
-              Surowy tekst OCR / fallback ze schowka
+              {isSectorMode ? 'Odczytane linie (AWB SEKTOR)' : 'Surowy tekst OCR / fallback ze schowka'}
             </label>
             <button
               type="button"
@@ -135,52 +145,80 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
             rows={4}
             value={editedText}
             onChange={(e) => setEditedText(e.target.value)}
-            placeholder="Wklej lub popraw odczytany tekst z etykiety…"
+            placeholder={isSectorMode ? 'np. 1234567891 PATON' : 'Wklej lub popraw odczytany tekst z etykiety…'}
             className="w-full rounded-lg bg-[#0F1318] border border-[#313E50] p-2.5 font-mono text-[12px] text-[#E3E8EF]"
           />
         </div>
 
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold text-[#97A3B4]">
-            Kandydaci AWB ({effectiveCandidates.length})
-          </div>
-          {effectiveCandidates.length === 0 ? (
-            <div className="rounded-lg bg-[#0F1318] border border-[#26303D] p-2.5 text-[11px] text-[#8896AA]">
-              Brak rozpoznanych numerów AWB — edytuj tekst powyżej lub użyj przycisku Wklej schowek.
+        {isSectorMode && sectorPreview ? (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-[#97A3B4]">
+              Wykryte przypisania sektorów ({sectorPreview.entries.length})
             </div>
-          ) : (
-            <div className="space-y-1.5 max-h-44 overflow-y-auto">
-              {effectiveCandidates.map((c) => {
-                const sources = 'sources' in c && Array.isArray(c.sources) ? c.sources.join('+') : '';
-                return (
+            {sectorPreview.entries.length === 0 ? (
+              <div className="rounded-lg bg-[#0F1318] border border-[#26303D] p-2.5 text-[11px] text-[#8896AA]">
+                Brak par AWB → sektor. Dopisz sektor (PATON, B25, B10, WC) obok numeru powyżej.
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                {sectorPreview.entries.map((entry, idx) => (
                   <div
-                    key={c.awb}
+                    key={`${entry.awb}-${idx}`}
                     className="rounded-lg bg-[#0F1318] border border-[#26303D] px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]"
                   >
-                    <div className="min-w-0">
-                      <div className="font-mono font-bold text-[#E3E8EF] truncate">{c.awb}</div>
-                      <div className="text-[#8896AA] truncate">
-                        {c.carrier} · {c.validationStatus} · conf {Math.round((c.confidence ?? 0) * 100)}%
-                        {sources ? ` · ${sources}` : ''}
-                      </div>
-                    </div>
-                    <span
-                      className={`font-semibold shrink-0 ${
-                        c.validationStatus === 'VALID'
-                          ? 'text-[#3BB273]'
-                          : c.valid
-                            ? 'text-[#D6983A]'
-                            : 'text-[#E06C6C]'
-                      }`}
-                    >
-                      {c.validationStatus === 'VALID' ? 'OK' : c.valid ? 'SPRAWDŹ' : 'BŁĄD'}
+                    <span className="font-mono font-bold text-[#E3E8EF] truncate">{entry.awb}</span>
+                    <span className="text-[#6B9EC8] font-semibold shrink-0">
+                      {entry.sector ? SECTOR_LABELS[entry.sector] : '—'}
+                      {entry.statusHint ? ` · ${STATUS_LABELS[entry.statusHint]}` : ''}
                     </span>
                   </div>
-                );
-              })}
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-[#97A3B4]">
+              Kandydaci AWB ({effectiveCandidates.length})
             </div>
-          )}
-        </div>
+            {effectiveCandidates.length === 0 ? (
+              <div className="rounded-lg bg-[#0F1318] border border-[#26303D] p-2.5 text-[11px] text-[#8896AA]">
+                Brak rozpoznanych numerów AWB — edytuj tekst powyżej lub użyj przycisku Wklej schowek.
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                {effectiveCandidates.map((c) => {
+                  const sources = 'sources' in c && Array.isArray(c.sources) ? c.sources.join('+') : '';
+                  return (
+                    <div
+                      key={c.awb}
+                      className="rounded-lg bg-[#0F1318] border border-[#26303D] px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-[#E3E8EF] truncate">{c.awb}</div>
+                        <div className="text-[#8896AA] truncate">
+                          {c.carrier} · {c.validationStatus} · conf {Math.round((c.confidence ?? 0) * 100)}%
+                          {sources ? ` · ${sources}` : ''}
+                        </div>
+                      </div>
+                      <span
+                        className={`font-semibold shrink-0 ${
+                          c.validationStatus === 'VALID'
+                            ? 'text-[#3BB273]'
+                            : c.valid
+                              ? 'text-[#D6983A]'
+                              : 'text-[#E06C6C]'
+                        }`}
+                      >
+                        {c.validationStatus === 'VALID' ? 'OK' : c.valid ? 'SPRAWDŹ' : 'BŁĄD'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2 pt-1">
           <button
@@ -190,17 +228,31 @@ export function OcrDebugModal({ payload, onSendToBuffer, onClose }: OcrDebugModa
           >
             Zamknij
           </button>
-          <button
-            type="button"
-            disabled={validCandidates.length === 0}
-            onClick={() => {
-              onSendToBuffer(validCandidates);
-              onClose();
-            }}
-            className="min-h-[42px] rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-40 text-[#0B0E12] text-[12px] font-bold"
-          >
-            Wyślij do bufora ({validCandidates.length})
-          </button>
+          {isSectorMode ? (
+            <button
+              type="button"
+              disabled={!sectorPreview || sectorPreview.entries.length === 0}
+              onClick={() => {
+                onApplySectors?.(editedText);
+                onClose();
+              }}
+              className="min-h-[42px] rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-40 text-[#0B0E12] text-[12px] font-bold"
+            >
+              Zastosuj sektory ({sectorPreview?.entries.length ?? 0})
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={validCandidates.length === 0}
+              onClick={() => {
+                onSendToBuffer(validCandidates);
+                onClose();
+              }}
+              className="min-h-[42px] rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-40 text-[#0B0E12] text-[12px] font-bold"
+            >
+              Wyślij do bufora ({validCandidates.length})
+            </button>
+          )}
         </div>
       </div>
     </div>

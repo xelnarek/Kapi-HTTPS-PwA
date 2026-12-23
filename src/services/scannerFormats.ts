@@ -48,6 +48,51 @@ export function clampCooldownMs(ms: number, mode: 'single' | 'continuous' = 'sin
   return Math.max(2500, Math.min(5000, Math.round(ms)));
 }
 
+export interface RoiCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+/**
+ * Oblicza rzeczywisty prostokąt ROI (78% szerokości × 36% wysokości na środku kadru),
+ * odpowiadający wizualnej ramce celownika w CameraModal.
+ */
+export function computeRoiCropRect(frameWidth: number, frameHeight: number): RoiCropRect {
+  const safeW = Math.max(1, Math.round(frameWidth));
+  const safeH = Math.max(1, Math.round(frameHeight));
+  const sw = Math.max(1, Math.round(safeW * 0.78));
+  const sh = Math.max(1, Math.round(safeH * 0.36));
+  const sx = Math.max(0, Math.floor((safeW - sw) / 2));
+  const sy = Math.max(0, Math.floor((safeH - sh) / 2));
+  return { sx, sy, sw, sh };
+}
+
+/**
+ * Per-code deduplikacja czasowa: nowy, inny kod NIE jest blokowany przez cooldown poprzedniego kodu.
+ */
+export function shouldAcceptPerCodeScan(
+  lastScanByCode: Map<string, number>,
+  code: string,
+  nowMs: number,
+  cooldownMs: number,
+): boolean {
+  const key = code.trim().toUpperCase();
+  if (!key) return false;
+  const prev = lastScanByCode.get(key);
+  if (typeof prev === 'number' && nowMs - prev < cooldownMs) {
+    return false;
+  }
+  for (const [k, ts] of lastScanByCode.entries()) {
+    if (nowMs - ts > Math.max(10_000, cooldownMs * 2)) {
+      lastScanByCode.delete(k);
+    }
+  }
+  lastScanByCode.set(key, nowMs);
+  return true;
+}
+
 export function classifyCameraError(err: unknown): string {
   const name = (err as { name?: string })?.name ?? '';
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
@@ -67,3 +112,4 @@ export function classifyCameraError(err: unknown): string {
   }
   return 'Nie udało się uruchomić kamery. Możesz wpisać lub wkleić AWB ręcznie.';
 }
+

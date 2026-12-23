@@ -11,6 +11,7 @@ interface AppShellProps {
   department: Department;
   paczkiTab: PaczkiTab;
   globalTab: GlobalTab;
+  pendingPackagesCount?: number;
   repoMode: 'MOCK' | 'FIREBASE';
   statusLabelOverride?: string;
   connection: ConnectionState;
@@ -47,6 +48,7 @@ export function AppShell({
   department,
   paczkiTab,
   globalTab,
+  pendingPackagesCount = 0,
   repoMode,
   statusLabelOverride,
   connection,
@@ -187,6 +189,7 @@ export function AppShell({
         department={department}
         paczkiTab={paczkiTab}
         globalTab={globalTab}
+        pendingPackagesCount={pendingPackagesCount}
         onSelectPaczkiTab={onSelectPaczkiTab}
         onSelectGlobalTab={onSelectGlobalTab}
       />
