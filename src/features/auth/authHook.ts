@@ -9,9 +9,11 @@ import { getFirebaseBundle, resetConnectionCheck, verifyFirestoreConnection } fr
 import { UserRole } from '../../config/roles';
 import { removeOwnPresence } from '../../services/activePresenceService';
 import { resetWmsRepository, setRepositoryAuthProvider } from '../../services/repository';
+import { syncEngine } from '../../sync/syncEngine';
 import type { AuthenticatedUser } from '../../types/auth';
 import {
   resolveFirebaseUserAccess,
+  signInAnonymouslyFirebase,
   signInWithGooglePopup,
   signOutFirebase,
   subscribeOwnFirebaseAccess,
@@ -44,6 +46,8 @@ export function useAuth() {
   const localOrMockRef = useRef(false);
   const accessUnsubRef = useRef<(() => void) | null>(null);
   const activeFbUserRef = useRef<FirebaseUser | null>(null);
+  const resolvingUidRef = useRef<string | null>(null);
+  const anonNicknameRef = useRef<string>('');
 
   const stopAccessListener = useCallback(() => {
     if (accessUnsubRef.current) {
@@ -66,14 +70,17 @@ export function useAuth() {
   }, []);
 
   const applyFirebaseUser = useCallback(
-    async (fbUser: FirebaseUser, isStillValid?: () => boolean) => {
+    async (fbUser: FirebaseUser, isStillValid?: () => boolean, nickname?: string) => {
+      if (resolvingUidRef.current === fbUser.uid) return;
+      resolvingUidRef.current = fbUser.uid;
       activeFbUserRef.current = fbUser;
       setCheckingAccess(true);
       setError(null);
       setRepositoryAuthProvider('FIREBASE');
       resetWmsRepository();
 
-      const resolution = await resolveFirebaseUserAccess(fbUser);
+      const resolution = await resolveFirebaseUserAccess(fbUser, nickname || anonNicknameRef.current || undefined);
+      if (resolvingUidRef.current === fbUser.uid) resolvingUidRef.current = null;
       if (isStillValid && !isStillValid()) return;
       setCheckingAccess(false);
 
@@ -96,6 +103,7 @@ export function useAuth() {
         setPendingAccess(resolution.pending);
       } else {
         void verifyFirestoreConnection();
+        syncEngine.resumeAfterAuth();
         setPendingAccess(null);
         setDeactivated(false);
         setNotice(null);
@@ -114,6 +122,7 @@ export function useAuth() {
         if (state.active && state.role) {
           const nextRole = state.role;
           void verifyFirestoreConnection();
+          syncEngine.resumeAfterAuth();
           setPendingAccess(null);
           setDeactivated(false);
           setUser((prev) => {
@@ -125,7 +134,7 @@ export function useAuth() {
             return {
               uid: fbUser.uid,
               email: fbUser.email ?? '',
-              displayName: state.displayName || fbUser.displayName || fbUser.email?.split('@')[0] || 'Operator',
+              displayName: state.displayName || fbUser.displayName || (fbUser.isAnonymous ? 'Gość (anonim)' : fbUser.email?.split('@')[0] || 'Operator'),
               role: nextRole,
               isMock: false,
               emailVerified: fbUser.emailVerified,
@@ -199,6 +208,7 @@ export function useAuth() {
   const signInGoogle = useCallback(async () => {
     setError(null);
     setNotice(null);
+    anonNicknameRef.current = '';
     localOrMockRef.current = false;
     setLocalAuthToken(null);
     setLoading(true);
@@ -209,6 +219,25 @@ export function useAuth() {
         return;
       }
       await applyFirebaseUser(res.user);
+    } finally {
+      setLoading(false);
+    }
+  }, [applyFirebaseUser]);
+
+  const signInAnonymous = useCallback(async (nickname?: string) => {
+    setError(null);
+    setNotice(null);
+    anonNicknameRef.current = (nickname ?? '').trim();
+    localOrMockRef.current = false;
+    setLocalAuthToken(null);
+    setLoading(true);
+    try {
+      const res = await signInAnonymouslyFirebase();
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      await applyFirebaseUser(res.user, undefined, anonNicknameRef.current);
     } finally {
       setLoading(false);
     }
@@ -330,6 +359,7 @@ export function useAuth() {
     isMockAllowed: mockAllowed,
     firebaseConfigured,
     signInGoogle,
+    signInAnonymous,
     setupFirstAdmin,
     signInLocal,
     registerLocal,

@@ -240,13 +240,13 @@ export function DiagnosticsPanel({
           <dt className="text-[#8896AA]">Wersja buildu</dt>
           <dd className="text-[#E3E8EF] font-mono text-right">{APP_VERSION}</dd>
           <dt className="text-[#8896AA]">Tryb repozytorium</dt>
-          <dd className="text-[#E3E8EF] font-mono text-right">{repoMode === 'MOCK' ? 'MOCK' : 'LIVE'}</dd>
-          <dt className="text-[#8896AA]">isFirebaseConfigured</dt>
-          <dd className="text-[#E3E8EF] font-mono text-right">{String(isFirebaseConfigured())}</dd>
-          <dt className="text-[#8896AA]">Schemat Dexie</dt>
+          <dd className="text-[#E3E8EF] font-mono text-right">{repoMode === 'MOCK' ? 'Lokalny' : 'Chmura'}</dd>
+          <dt className="text-[#8896AA]">Konfiguracja Firebase</dt>
+          <dd className="text-[#E3E8EF] font-mono text-right">{isFirebaseConfigured() ? 'Gotowa' : 'Brak'}</dd>
+          <dt className="text-[#8896AA]">Schemat pamięci lokalnej</dt>
           <dd className="text-[#E3E8EF] font-mono text-right">v{snap?.dexieVersion ?? 4}</dd>
-          <dt className="text-[#8896AA]">isSecureContext</dt>
-          <dd className="text-[#E3E8EF] font-mono text-right">{String(secureCtx)}</dd>
+          <dt className="text-[#8896AA]">Bezpieczne połączenie HTTPS</dt>
+          <dd className="text-[#E3E8EF] font-mono text-right">{secureCtx ? 'Tak' : 'Nie'}</dd>
         </dl>
       </section>
 
@@ -254,20 +254,20 @@ export function DiagnosticsPanel({
       <section className="rounded-2xl bg-[#141920] border border-[#26303D] p-3.5 space-y-2.5">
         <div className="flex items-center gap-2 text-[13px] font-semibold text-[#E3E8EF]">
           <Database className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
-          <span>Kolejka syncOutbox i localPhotos</span>
+          <span>Kolejka synchronizacji i zdjęcia</span>
         </div>
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px] tabular-nums">
-          <dt className="text-[#8896AA]">Oczekujące w outbox</dt>
+          <dt className="text-[#8896AA]">Oczekujące do wysyłki</dt>
           <dd className="text-[#E3E8EF] font-mono text-right">{pendingOutboxCount}</dd>
-          <dt className="text-[#8896AA]">DEAD_LETTER</dt>
+          <dt className="text-[#8896AA]">Błędy trwałe (do decyzji)</dt>
           <dd className={`font-mono text-right ${deadLetterCount > 0 ? 'text-[#E06C6C]' : 'text-[#3BB273]'}`}>
             {deadLetterCount}
           </dd>
-          <dt className="text-[#8896AA]">Zdjęcia LOCAL_ONLY</dt>
+          <dt className="text-[#8896AA]">Zdjęcia tylko lokalnie</dt>
           <dd className="text-[#97A3B4] font-mono text-right">{snap?.photoCounts.LOCAL_ONLY ?? 0}</dd>
-          <dt className="text-[#8896AA]">Zdjęcia PENDING</dt>
+          <dt className="text-[#8896AA]">Zdjęcia oczekujące</dt>
           <dd className="text-[#D6983A] font-mono text-right">{snap?.photoCounts.PENDING ?? 0}</dd>
-          <dt className="text-[#8896AA]">Zdjęcia ERROR</dt>
+          <dt className="text-[#8896AA]">Zdjęcia z błędem</dt>
           <dd className="text-[#E06C6C] font-mono text-right">{snap?.photoCounts.ERROR ?? 0}</dd>
         </dl>
         <button
@@ -276,7 +276,7 @@ export function DiagnosticsPanel({
           className="w-full min-h-[42px] px-3 rounded-xl bg-[#1B222C] border border-[#313E50] hover:border-[#6B9EC8] text-[12px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-1.5"
         >
           <AlertTriangle className="w-3.5 h-3.5 text-[#D6983A]" aria-hidden="true" />
-          <span>Otwórz DeadLetterDialog ({deadLetterCount})</span>
+          <span>Otwórz listę błędów ({deadLetterCount})</span>
         </button>
       </section>
 

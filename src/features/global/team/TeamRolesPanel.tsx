@@ -258,6 +258,10 @@ export function TeamRolesPanel({
         <div className="rounded-2xl bg-[#141920] border border-[#26303D] p-6 text-center text-[13px] text-[#8896AA]">
           Ładowanie listy operatorów...
         </div>
+      ) : repoMode === 'FIREBASE' && !canManage ? (
+        <div className="rounded-2xl bg-[#141920] border border-[#26303D] p-4 text-[13px] text-[#97A3B4] leading-snug">
+          Pełna lista operatorów oraz kolejka próśb o dostęp są widoczne wyłącznie dla Administratora. Aktywne sesje urządzeń powyżej aktualizują się na żywo.
+        </div>
       ) : (
         <div className="space-y-2.5">
           {members.map((m) => {

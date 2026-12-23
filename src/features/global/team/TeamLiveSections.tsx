@@ -91,26 +91,36 @@ export function PendingRequestsPanel({
   return (
     <section className="rounded-xl bg-[#D6983A]/10 border border-[#D6983A]/40 p-3.5 space-y-2.5">
       <div className="text-[13px] font-semibold text-[#E3E8EF]">
-        Nowe prośby o dostęp (Google): {requests.length}
+        Nowe prośby o dostęp: {requests.length}
       </div>
       <div className="space-y-2">
         {requests.map((req) => {
           const chosenRole = roleChoices[req.uid] ?? req.requestedRole ?? UserRole.WAREHOUSE;
           const busy = busyUid === req.uid;
+          const isAnon = Boolean(req.isAnonymous || !req.email);
           return (
             <div
               key={req.uid}
               className="rounded-xl bg-[#141920] border border-[#26303D] p-3 space-y-2"
             >
-              <div className="min-w-0">
-                <div className="text-[13px] font-semibold text-[#E3E8EF] truncate">
-                  {req.displayName}
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="text-[13px] font-semibold text-[#E3E8EF] truncate">
+                    {req.displayName}
+                  </div>
+                  {isAnon && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#6B9EC8]/15 text-[#6B9EC8] text-[10px] font-semibold shrink-0">
+                      Anonim
+                    </span>
+                  )}
                 </div>
-                <div className="text-[12px] text-[#97A3B4] break-all">{req.email}</div>
+                <div className="text-[12px] text-[#97A3B4] break-all">
+                  {isAnon ? `ID urządzenia: ${req.uid.slice(0, 12)}…` : req.email}
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 <select
-                  aria-label={`Rola dla ${req.email}`}
+                  aria-label={`Rola dla ${req.email || req.displayName}`}
                   value={chosenRole}
                   disabled={busy}
                   onChange={(e) =>

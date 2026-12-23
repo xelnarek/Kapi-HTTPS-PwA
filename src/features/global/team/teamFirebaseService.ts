@@ -23,6 +23,7 @@ export interface AccessRequestEntry {
   email: string;
   displayName: string;
   requestedRole: UserRole;
+  isAnonymous?: boolean;
   updatedAt: number;
 }
 
@@ -154,8 +155,9 @@ export function subscribeAccessRequestsFirebase(
         return {
           uid: d.id,
           email: String(data.email ?? ''),
-          displayName: String(data.displayName ?? 'Operator'),
+          displayName: String(data.displayName ?? (data.isAnonymous ? 'Gość (anonim)' : 'Operator')),
           requestedRole: parseRole(data.requestedRole),
+          isAnonymous: Boolean(data.isAnonymous || !data.email),
           updatedAt: toMillis(data.updatedAt) ?? toMillis(data.serverUpdatedAt) ?? 0,
         };
       });
@@ -183,7 +185,7 @@ export async function approveAccessRequestAtomic(
 
   batch.set(doc(bundle.db, COLLECTIONS.AUTHORIZED_USERS, req.uid), {
     uid: req.uid,
-    displayName: req.displayName || req.email.split('@')[0] || 'Operator',
+    displayName: req.displayName || (req.email ? req.email.split('@')[0] : 'Gość (anonim)'),
     role,
     enabled: true,
     updatedAt: now,

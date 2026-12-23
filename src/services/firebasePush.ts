@@ -95,10 +95,14 @@ export async function pushFirebaseOutboxItem(item: SyncOutboxItem): Promise<{
       }
 
       const withRetention = normalizeRetentionFieldForFirestore(item.entityType, rawPayload);
+      const isInitialPackageCreate =
+        item.entityType === COLLECTIONS.PACKAGES &&
+        (rawPayload.serverUpdatedAt === null || rawPayload.serverUpdatedAt === undefined || !rawPayload.createdByUid);
       await setDoc(
         ref,
         {
           ...withRetention,
+          ...(isInitialPackageCreate ? { createdByUid: uid } : {}),
           updatedByUid: uid,
           serverUpdatedAt: serverTimestamp(),
         },

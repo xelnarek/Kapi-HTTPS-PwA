@@ -114,6 +114,7 @@ export class SyncEngine {
   }): void {
     this.transport = options.transport;
     this.onAuthRefreshRequested = options.onAuthRefreshRequested;
+    this.pausedForAuth = false;
   }
 
   subscribe(listener: (snap: SyncSnapshot) => void): () => void {

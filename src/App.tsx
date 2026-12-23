@@ -213,6 +213,7 @@ export default function App() {
         notice={auth.notice}
         onSelectDepartment={setDepartment}
         onGoogleLogin={() => void auth.signInGoogle()}
+        onAnonymousLogin={(nickname) => void auth.signInAnonymous(nickname)}
         onSetupAdmin={(login, pass, name) => void auth.setupFirstAdmin(login, pass, name)}
         onLogin={(login, pass) => void auth.signInLocal(login, pass)}
         onRegister={(login, pass, name) => auth.registerLocal(login, pass, name)}

@@ -24,6 +24,7 @@ interface LoginScreenProps {
   notice: string | null;
   onSelectDepartment: (dept: Department) => void;
   onGoogleLogin: () => void;
+  onAnonymousLogin: (nickname?: string) => void;
   onSetupAdmin: (login: string, pass: string, displayName?: string) => void;
   onLogin: (login: string, pass: string) => void;
   onRegister: (login: string, pass: string, displayName?: string) => Promise<boolean>;
@@ -40,6 +41,7 @@ export function LoginScreen({
   notice,
   onSelectDepartment,
   onGoogleLogin,
+  onAnonymousLogin,
   onSetupAdmin,
   onLogin,
   onRegister,
@@ -48,6 +50,7 @@ export function LoginScreen({
   const [authTab, setAuthTab] = useState<'CLOUD' | 'LOCAL'>(
     firebaseConfigured ? 'CLOUD' : 'LOCAL',
   );
+  const [anonNickname, setAnonNickname] = useState('');
   const [login, setLogin] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -56,6 +59,10 @@ export function LoginScreen({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (authTab === 'CLOUD' && firebaseConfigured) {
+      if (anonNickname.trim()) {
+        onAnonymousLogin(anonNickname.trim());
+        return;
+      }
       onGoogleLogin();
       return;
     }
@@ -155,7 +162,7 @@ export function LoginScreen({
                 }`}
               >
                 <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Chmura (Google)</span>
+                <span>Chmura</span>
               </button>
               <button
                 type="button"
@@ -200,16 +207,42 @@ export function LoginScreen({
           {authTab === 'CLOUD' && firebaseConfigured ? (
             <div className="space-y-3 pt-2 border-t border-[#26303D]">
               <p className="text-[12px] text-[#97A3B4] leading-snug">
-                Wspólna baza <strong className="text-[#E3E8EF]">Firebase Firestore</strong> z nasłuchem na żywo między wieloma telefonami i komputerami. Nowi operatorzy pojawiają się automatycznie w zakładce <strong className="text-[#E3E8EF]">ZESPÓŁ</strong> do zatwierdzenia.
+                Wspólna baza <strong className="text-[#E3E8EF]">Firebase Firestore</strong> z nasłuchem na żywo między wieloma telefonami i komputerami.
               </p>
               <button
-                type="submit"
+                type="button"
                 disabled={loading}
+                onClick={onGoogleLogin}
                 className="w-full min-h-[46px] px-4 rounded-xl bg-[#6B9EC8] hover:bg-[#82B0D6] disabled:opacity-60 text-[#0B0E12] text-[14px] font-bold flex items-center justify-center gap-2 transition-colors"
               >
                 <Cloud className="w-4 h-4" aria-hidden="true" />
-                <span>{loading ? 'Łączenie z Google...' : 'Zaloguj się przez Google'}</span>
+                <span>{loading ? 'Łączenie...' : 'Zaloguj się przez Google'}</span>
               </button>
+
+              <div className="pt-2.5 border-t border-[#26303D] space-y-2">
+                <div className="text-[12px] font-semibold text-[#8896AA]">Wejście anonimowe (stanowisko / gość)</div>
+                <div className="relative">
+                  <IdCard className="w-4 h-4 text-[#8896AA] absolute left-3 top-3.5" aria-hidden="true" />
+                  <input
+                    id="wms-anon-nickname"
+                    type="text"
+                    value={anonNickname}
+                    onChange={(e) => setAnonNickname(e.target.value)}
+                    placeholder="Podpis lub nazwa stanowiska (opcjonalnie)"
+                    aria-label="Podpis lub nazwa stanowiska"
+                    className="w-full min-h-[42px] pl-9 pr-3 rounded-xl bg-[#0F1318] border border-[#313E50] text-[#E3E8EF] text-[13px] focus:border-[#6B9EC8] outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => onAnonymousLogin(anonNickname.trim() || undefined)}
+                  className="w-full min-h-[42px] px-4 rounded-xl bg-[#1B222C] hover:bg-[#242E3B] border border-[#313E50] disabled:opacity-60 text-[#E3E8EF] text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <User className="w-4 h-4 text-[#6B9EC8]" aria-hidden="true" />
+                  <span>Wejdź anonimowo</span>
+                </button>
+              </div>
             </div>
           ) : statusLoading ? (
             <div className="py-6 text-center text-[13px] text-[#8896AA]">

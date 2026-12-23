@@ -6,6 +6,7 @@ export interface PendingAccessInfo {
   uid: string;
   email: string;
   displayName: string;
+  isAnonymous?: boolean;
 }
 
 interface PendingAccessScreenProps {
@@ -103,8 +104,10 @@ export function PendingAccessScreen({
 
         <div className="rounded-xl bg-[#0F1318] border border-[#26303D] p-3 space-y-2 text-[12px]">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[#8896AA]">Konto Google</span>
-            <span className="text-[#E3E8EF] font-medium break-all">{access.email || '—'}</span>
+            <span className="text-[#8896AA]">{access.isAnonymous ? 'Tryb wejścia' : 'Konto Google'}</span>
+            <span className="text-[#E3E8EF] font-medium break-all">
+              {access.isAnonymous ? `Sesja anonimowa · ${access.displayName || 'Gość'}` : (access.email || '—')}
+            </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[#8896AA] shrink-0">UID</span>

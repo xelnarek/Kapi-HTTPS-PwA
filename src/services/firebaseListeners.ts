@@ -184,11 +184,14 @@ export function startFirebaseListeners(
       delQuery,
       async (snap) => {
         await applyRemovedIds(COLLECTIONS.GATE_DELIVERIES, snap, (ids) => kapiDb.gateDeliveries.bulkDelete(ids));
-        const deliveries: GateDelivery[] = snap.docs.map((d) => ({
-          ...(d.data() as GateDelivery),
-          id: d.id,
-          serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
-        }));
+        const pending = await getPendingEntityKeys(COLLECTIONS.GATE_DELIVERIES);
+        const deliveries: GateDelivery[] = snap.docs
+          .filter((d) => !pending.has(d.id))
+          .map((d) => ({
+            ...(d.data() as GateDelivery),
+            id: d.id,
+            serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
+          }));
         if (deliveries.length > 0) {
           await kapiDb.gateDeliveries.bulkPut(deliveries);
           for (const del of deliveries) {
@@ -213,6 +216,7 @@ export function startFirebaseListeners(
       unitQuery,
       async (snap) => {
         const deleted = await applyRemovedIds(COLLECTIONS.GATE_UNITS, snap, (ids) => kapiDb.gateUnits.bulkDelete(ids));
+        const pending = await getPendingEntityKeys(COLLECTIONS.GATE_UNITS);
         const knownDeliveries = new Set((await kapiDb.gateDeliveries.toArray()).map((d) => d.id));
         const incoming: GateUnit[] = snap.docs.map((d) => ({
           ...(d.data() as GateUnit),
@@ -221,6 +225,7 @@ export function startFirebaseListeners(
         }));
         const { ready } = orphanUnitBuffer.partitionUnits(knownDeliveries, incoming);
         if (ready.length > 0) {
+          const toPut: GateUnit[] = [];
           for (const unit of ready) {
             const local = await kapiDb.gateUnits.get(unit.id);
             const hasLockConflict =
@@ -243,8 +248,9 @@ export function startFirebaseListeners(
                 createdAt: Date.now(),
               });
             }
+            if (!pending.has(unit.id) || hasLockConflict) toPut.push(unit);
           }
-          await kapiDb.gateUnits.bulkPut(ready);
+          if (toPut.length > 0) await kapiDb.gateUnits.bulkPut(toPut);
           await onUpdate();
         } else if (deleted) {
           await onUpdate();
@@ -265,11 +271,14 @@ export function startFirebaseListeners(
       dispQuery,
       async (snap) => {
         await applyRemovedIds(COLLECTIONS.GATE_DISPATCHES, snap, (ids) => kapiDb.gateDispatches.bulkDelete(ids));
-        const dispatches: GateDispatch[] = snap.docs.map((d) => ({
-          ...(d.data() as GateDispatch),
-          id: d.id,
-          serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
-        }));
+        const pending = await getPendingEntityKeys(COLLECTIONS.GATE_DISPATCHES);
+        const dispatches: GateDispatch[] = snap.docs
+          .filter((d) => !pending.has(d.id))
+          .map((d) => ({
+            ...(d.data() as GateDispatch),
+            id: d.id,
+            serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
+          }));
         if (dispatches.length > 0) await kapiDb.gateDispatches.bulkPut(dispatches);
         await onUpdate();
       },
@@ -287,11 +296,14 @@ export function startFirebaseListeners(
       duQuery,
       async (snap) => {
         await applyRemovedIds(COLLECTIONS.GATE_DISPATCH_UNITS, snap, (ids) => kapiDb.gateDispatchUnits.bulkDelete(ids));
-        const links: GateDispatchUnit[] = snap.docs.map((d) => ({
-          ...(d.data() as GateDispatchUnit),
-          id: d.id,
-          serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
-        }));
+        const pending = await getPendingEntityKeys(COLLECTIONS.GATE_DISPATCH_UNITS);
+        const links: GateDispatchUnit[] = snap.docs
+          .filter((d) => !pending.has(d.id))
+          .map((d) => ({
+            ...(d.data() as GateDispatchUnit),
+            id: d.id,
+            serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
+          }));
         if (links.length > 0) await kapiDb.gateDispatchUnits.bulkPut(links);
         await onUpdate();
       },
@@ -339,7 +351,8 @@ export function startFirebaseListeners(
         driversQuery,
         async (snap) => {
           await applyRemovedIds(COLLECTIONS.GATE_DRIVERS, snap, (ids) => kapiDb.gateDrivers.bulkDelete(ids));
-          const items: GateDriver[] = snap.docs.map((d) => ({
+          const pending = await getPendingEntityKeys(COLLECTIONS.GATE_DRIVERS);
+          const items: GateDriver[] = snap.docs.filter((d) => !pending.has(d.id)).map((d) => ({
             ...(d.data() as GateDriver),
             id: d.id,
             serverUpdatedAt: toMillis(d.data().serverUpdatedAt),
@@ -363,7 +376,8 @@ export function startFirebaseListeners(
       photosQuery,
       async (snap) => {
         await applyRemovedIds(COLLECTIONS.GATE_PHOTOS, snap, (ids) => kapiDb.gatePhotos.bulkDelete(ids));
-        const items: GatePhoto[] = snap.docs.map((d) => ({
+        const pending = await getPendingEntityKeys(COLLECTIONS.GATE_PHOTOS);
+        const items: GatePhoto[] = snap.docs.filter((d) => !pending.has(d.id)).map((d) => ({
           ...(d.data() as GatePhoto),
           id: d.id,
           serverUpdatedAt: toMillis(d.data().serverUpdatedAt),

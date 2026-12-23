@@ -39,20 +39,29 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isAnonymousAuth() {
+      return request.auth != null
+        && hasClaim('firebase')
+        && request.auth.token.firebase is map
+        && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous';
+    }
+
     function isBootstrappedAdmin() {
       return request.auth != null
         && isEmailVerified()
         && hasClaim('email')
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'xelnarek2@gmail.com';
+        && (request.auth.token.email.lower() in ['xelnarek2@gmail.com', 'xelnarek@gmail.com']);
     }
 
     function isAuthorized() {
       return isBootstrappedAdmin()
         || (
           request.auth != null
-          && isEmailVerified()
-          && (isWarehouseClaim() || exists(authDoc()))
+          && (
+            (isEmailVerified() && (isWarehouseClaim() || exists(authDoc())))
+            || (isAnonymousAuth() && exists(authDoc()))
+          )
           && (!exists(authDoc()) || get(authDoc()).data.enabled != false)
         );
     }
@@ -145,7 +154,9 @@ service cloud.firestore {
     // authorized_users: własny odczyt zawsze gdy zweryfikowany email (obsługa komunikatu dezaktywacji).
     // Zapis wyłącznie ADMIN z ochroną przed self-lockout i bez zbędnych pól PII.
     match /authorized_users/{uid} {
-      allow get: if request.auth != null && isEmailVerified() && (request.auth.uid == uid || isAdmin());
+      allow get: if request.auth != null
+        && isValidId(uid)
+        && ((request.auth.uid == uid && (isEmailVerified() || isAnonymousAuth())) || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly([
@@ -168,7 +179,9 @@ service cloud.firestore {
 
     // Jedno źródło prawdy roli (gate_user_roles): własny odczyt lub ADMIN.
     match /gate_user_roles/{uid} {
-      allow get: if request.auth != null && isEmailVerified() && (request.auth.uid == uid || isAdmin());
+      allow get: if request.auth != null
+        && isValidId(uid)
+        && ((request.auth.uid == uid && (isEmailVerified() || isAnonymousAuth())) || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly([
@@ -195,6 +208,7 @@ service cloud.firestore {
         'displayName',
         'requestedRole',
         'status',
+        'isAnonymous',
         'updatedAt',
         'serverUpdatedAt',
       ])
@@ -204,34 +218,50 @@ service cloud.firestore {
         'displayName',
         'requestedRole',
         'status',
+        'isAnonymous',
         'updatedAt',
         'serverUpdatedAt',
       ])
       && data.uid == uid
-      && data.email is string
-      && data.email.size() >= 3
-      && data.email.size() <= 160
-      && hasClaim('email')
-      && request.auth.token.email is string
-      && data.email.lower() == request.auth.token.email.lower()
       && data.displayName is string
       && data.displayName.size() <= 120
       && isValidRole(data.requestedRole)
       && data.status == 'PENDING'
+      && data.isAnonymous is bool
       && data.updatedAt is int
-      && data.serverUpdatedAt == request.time;
+      && data.serverUpdatedAt == request.time
+      && (
+        (
+          isAnonymousAuth()
+          && data.isAnonymous == true
+          && data.email == ''
+        )
+        || (
+          isEmailVerified()
+          && data.isAnonymous == false
+          && data.email is string
+          && data.email.size() >= 3
+          && data.email.size() <= 160
+          && hasClaim('email')
+          && request.auth.token.email is string
+          && data.email.lower() == request.auth.token.email.lower()
+        )
+      );
     }
 
-    // access_requests: kolejka próśb o dostęp (email widoczny wyłącznie dla właściciela i ADMINa).
+    // access_requests: kolejka próśb o dostęp (Google lub anonim; email widoczny wyłącznie dla właściciela i ADMINa).
     match /access_requests/{uid} {
-      allow get: if request.auth != null && isEmailVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow get: if request.auth != null
+        && isValidId(uid)
+        && ((request.auth.uid == uid && (isEmailVerified() || isAnonymousAuth())) || isAdmin());
       allow list: if isAdmin();
       allow create, update: if request.auth != null
-        && isEmailVerified()
+        && (isEmailVerified() || isAnonymousAuth())
         && isValidId(uid)
         && request.auth.uid == uid
         && isValidAccessRequest(request.resource.data, uid);
-      allow delete: if isAdmin() || (request.auth != null && isEmailVerified() && isValidId(uid) && request.auth.uid == uid);
+      allow delete: if isAdmin()
+        || (request.auth != null && (isEmailVerified() || isAnonymousAuth()) && isValidId(uid) && request.auth.uid == uid);
     }
 
     // active_users: dokument {uid}__{installationId}, multi-device / Dual App, bez emaila i telefonu.
@@ -465,7 +495,7 @@ service cloud.firestore {
     }
 
     match /test/connection {
-      allow get: if isAuthorized();
+      allow get: if isAuthorized() || isAnonymousAuth();
     }
   }
 }

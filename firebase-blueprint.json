@@ -130,7 +130,7 @@
     },
     "AccessRequest": {
       "title": "AccessRequest",
-      "description": "Pending Google account requesting warehouse access (PII restricted to owner and ADMIN).",
+      "description": "Pending Google or anonymous device session requesting warehouse access (PII restricted to owner and ADMIN).",
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
@@ -138,10 +138,11 @@
         "displayName": { "type": "string", "maxLength": 120 },
         "requestedRole": { "type": "string", "enum": ["ADMIN", "MANAGER", "OFFICE", "WAREHOUSE"] },
         "status": { "type": "string", "enum": ["PENDING"] },
+        "isAnonymous": { "type": "boolean" },
         "updatedAt": { "type": "integer" },
         "serverUpdatedAt": { "type": "string" }
       },
-      "required": ["uid", "email", "displayName", "requestedRole", "status", "updatedAt", "serverUpdatedAt"]
+      "required": ["uid", "email", "displayName", "requestedRole", "status", "isAnonymous", "updatedAt", "serverUpdatedAt"]
     }
   },
   "firestore": {
@@ -154,7 +155,7 @@
     "/gate_drivers/{driverId}": { "schema": "GateDriver", "description": "E-Brama driver check-ins" },
     "/gate_photos/{photoId}": { "schema": "GatePhoto", "description": "Photo metadata records" },
     "/active_users/{docId}": { "schema": "ActiveUserSession", "description": "Per-device user presence" },
-    "/access_requests/{uid}": { "schema": "AccessRequest", "description": "Pending Google access requests" },
+    "/access_requests/{uid}": { "schema": "AccessRequest", "description": "Pending Google or anonymous access requests" },
     "/audit_logs/{logId}": { "schema": "AuditLog", "description": "Package domain audit logs" },
     "/gate_audit/{logId}": { "schema": "AuditLog", "description": "Gate domain audit logs" },
     "/gate_dispatch_reopen_history/{entryId}": { "schema": "AuditLog", "description": "Dispatch reopen audit" }
