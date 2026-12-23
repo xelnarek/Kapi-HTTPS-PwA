@@ -17,12 +17,14 @@ const FILTER_OPTIONS: ReadonlyArray<{ id: 'ALL' | LogSourceKey; label: string }>
   { id: 'PACZKI', label: 'Paczki' },
   { id: 'GATE', label: 'Gate' },
   { id: 'REOPEN', label: 'Otwarcia wydań' },
+  { id: 'ADMIN', label: 'Administracja' },
 ];
 
 const SOURCE_STYLE: Record<LogSourceKey, string> = {
   PACZKI: 'text-[#6B9EC8] bg-[#6B9EC8]/15',
   GATE: 'text-[#D6983A] bg-[#D6983A]/15',
   REOPEN: 'text-[#E06C6C] bg-[#E06C6C]/15',
+  ADMIN: 'text-[#B49AE8] bg-[#B49AE8]/15',
 };
 
 interface TeamAuditLogPanelProps {
@@ -38,6 +40,7 @@ export function TeamAuditLogPanel({ repoMode, userRole, onToast }: TeamAuditLogP
   const [loading, setLoading] = useState(false);
 
   const canExport = userRole === UserRole.ADMIN || userRole === UserRole.MANAGER;
+  const visibleFilterOptions = FILTER_OPTIONS.filter((option) => option.id !== 'ADMIN' || userRole === UserRole.ADMIN);
 
   const loadKeys = useCallback(
     async (keys: LogSourceKey[], baseStreams: LogStreamsMap<unknown>) => {
@@ -64,9 +67,15 @@ export function TeamAuditLogPanel({ repoMode, userRole, onToast }: TeamAuditLogP
 
   useEffect(() => {
     const fresh = createInitialLogStreams();
+    const keys: LogSourceKey[] = userRole === UserRole.ADMIN
+      ? ['PACZKI', 'GATE', 'REOPEN', 'ADMIN']
+      : ['PACZKI', 'GATE', 'REOPEN'];
+    if (userRole !== UserRole.ADMIN) {
+      fresh.ADMIN = { ...fresh.ADMIN, hasMore: false };
+    }
     setStreams(fresh);
-    void loadKeys(['PACZKI', 'GATE', 'REOPEN'], fresh);
-  }, [repoMode, loadKeys]);
+    void loadKeys(keys, fresh);
+  }, [repoMode, loadKeys, userRole]);
 
   const merged = useMemo(
     () => mergeLogStreamsWithWatermark(streams, filter),
@@ -81,7 +90,8 @@ export function TeamAuditLogPanel({ repoMode, userRole, onToast }: TeamAuditLogP
     );
   }, [merged.entries, search]);
 
-  const erroredStreams = (['PACZKI', 'GATE', 'REOPEN'] as LogSourceKey[]).filter(
+  const sourceKeys: LogSourceKey[] = userRole === UserRole.ADMIN ? ['PACZKI', 'GATE', 'REOPEN', 'ADMIN'] : ['PACZKI', 'GATE', 'REOPEN'];
+  const erroredStreams = sourceKeys.filter(
     (k) => Boolean(streams[k].error),
   );
 
@@ -140,7 +150,7 @@ export function TeamAuditLogPanel({ repoMode, userRole, onToast }: TeamAuditLogP
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        {FILTER_OPTIONS.map((opt) => {
+        {visibleFilterOptions.map((opt) => {
           const active = filter === opt.id;
           return (
             <button
@@ -201,6 +211,7 @@ export function TeamAuditLogPanel({ repoMode, userRole, onToast }: TeamAuditLogP
                 </span>
               </div>
               {entry.summary && <p className="text-[12px] text-[#97A3B4] leading-snug">{entry.summary}</p>}
+              {entry.actorLabel && <p className="text-[10px] text-[#738296]">Wykonał: {entry.actorLabel}</p>}
               {entry.entityKey && (
                 <div className="font-mono text-[11px] text-[#8896AA] truncate tabular-nums">
                   Obiekt: {entry.entityKey}

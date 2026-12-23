@@ -6,6 +6,7 @@ export const COLLECTIONS = {
   GATE_USER_ROLES: 'gate_user_roles',
   AUTHORIZED_USERS: 'authorized_users',
   ACCESS_REQUESTS: 'access_requests',
+  USER_ADMIN_LOGS: 'user_admin_logs',
   GATE_DELIVERIES: 'gate_deliveries',
   GATE_UNITS: 'gate_units',
   GATE_DISPATCHES: 'gate_dispatches',

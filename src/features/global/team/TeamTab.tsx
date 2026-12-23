@@ -4,11 +4,13 @@ import { DiagnosticsPanel } from './DiagnosticsPanel';
 import { LocalTeamPanel } from './LocalTeamPanel';
 import { TeamAuditLogPanel } from './TeamAuditLogPanel';
 import { TeamRolesPanel } from './TeamRolesPanel';
+import { FirebaseWmsAccountsPanel } from './FirebaseWmsAccountsPanel';
 
-type TeamSubTab = 'ROLES' | 'LOG' | 'DIAG';
+type TeamSubTab = 'ROLES' | 'ACCOUNTS' | 'LOG' | 'DIAG';
 
 const SUB_TABS: ReadonlyArray<{ id: TeamSubTab; label: string }> = [
   { id: 'ROLES', label: 'Zespół i role' },
+  { id: 'ACCOUNTS', label: 'Konta WMS' },
   { id: 'LOG', label: 'Log operacji' },
   { id: 'DIAG', label: 'Diagnostyka' },
 ];
@@ -72,6 +74,14 @@ export function TeamTab(props: TeamTabProps) {
             onToast={props.onToast}
           />
         )
+      )}
+
+      {subTab === 'ACCOUNTS' && props.authProvider === 'FIREBASE' && (
+        <FirebaseWmsAccountsPanel
+          actorUid={props.actorUid}
+          userRole={props.userRole}
+          onToast={props.onToast}
+        />
       )}
 
       {subTab === 'LOG' && (

@@ -138,6 +138,9 @@ test('LOG WATERMARK: zajęty dziennik A nie przepuszcza starszego wpisu z B + re
     lastTimestampMs: null,
     error: 'Część logów niedostępna: Otwarcia wydań',
   };
+  // Ten test obejmuje wyłącznie trzy istniejące strumienie operacyjne;
+  // administracyjny strumień jest jawnie wyłączony w tym scenariuszu.
+  streams.ADMIN = { ...streams.ADMIN, hasMore: false };
 
   const wm = computeLogWatermark(streams);
   assert.equal(wm, 800);

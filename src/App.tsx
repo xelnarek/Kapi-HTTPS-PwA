@@ -8,9 +8,9 @@ import { isMockModeAllowed } from './config/env';
 import { DRAFT_KEYS } from './config/constants';
 import { loadDevicePrefs, saveDevicePrefs, subscribeDevicePrefs } from './config/devicePrefs';
 import { loadDraft } from './db/kapiDb';
-import { useAuth } from './features/auth/authHook';
+import { useWmsAuth } from './features/auth/wmsAuthHook';
 import { DeactivatedScreen } from './features/auth/DeactivatedScreen';
-import { LoginScreen } from './features/auth/LoginScreen';
+import { WmsLoginScreen } from './features/auth/WmsLoginScreen';
 import { PendingAccessScreen } from './features/auth/PendingAccessScreen';
 import { GlobalTabRouter } from './features/global/GlobalTabRouter';
 import { PaczkiTabRouter } from './features/packages/PaczkiTabRouter';
@@ -30,7 +30,7 @@ import type { LocalPhotoRecord } from './types/t1AndBuffer';
 import { parseAwbInput } from './utils/awbValidator';
 
 export default function App() {
-  const auth = useAuth();
+  const auth = useWmsAuth();
   const repo = useMemo(
     () => getWmsRepository(),
     [auth.user?.uid, auth.user?.isMock, auth.user?.authProvider],
@@ -183,21 +183,16 @@ export default function App() {
   if (auth.pendingAccess) return <PendingAccessScreen access={auth.pendingAccess} checking={auth.checkingAccess} error={auth.error} onRetry={() => void auth.recheckAccess()} onLogout={() => void auth.logout()} />;
   if (!auth.user) {
     return (
-      <LoginScreen
+      <WmsLoginScreen
         selectedDepartment={department}
         firebaseConfigured={auth.firebaseConfigured}
-        needsSetup={auth.needsSetup}
-        statusLoading={auth.statusLoading}
+        isMockAllowed={auth.isMockAllowed}
         loading={auth.loading}
         error={auth.error}
-        notice={auth.notice}
         onSelectDepartment={setDepartment}
-        onGoogleLogin={() => void auth.signInGoogle()}
-        onAnonymousLogin={(nickname) => void auth.signInAnonymous(nickname)}
-        onSetupAdmin={(login, pass, name) => void auth.setupFirstAdmin(login, pass, name)}
-        onLogin={(login, pass) => void auth.signInLocal(login, pass)}
-        onRegister={(login, pass, name) => auth.registerLocal(login, pass, name)}
-        onClearMessages={auth.clearError}
+        onLogin={(username, password) => auth.signIn(username, password)}
+        onBootstrapAdmin={(payload) => auth.bootstrapAdmin(payload)}
+        onEnterMock={auth.enterMockMode}
       />
     );
   }

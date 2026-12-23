@@ -1,3 +1,4 @@
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   collection,
   deleteDoc,
@@ -6,12 +7,10 @@ import {
   limit,
   onSnapshot,
   query,
-  serverTimestamp,
-  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { COLLECTIONS, SCHEMA_VERSION } from '../../../config/constants';
-import { safeLog } from '../../../config/env';
+import { COLLECTIONS } from '../../../config/constants';
+import { getFirebaseEnv, safeLog } from '../../../config/env';
 import { getFirebaseBundle } from '../../../config/firebase';
 import { UserRole } from '../../../config/roles';
 import { toMillis } from '../../../services/firebasePush';
@@ -179,33 +178,12 @@ export async function approveAccessRequestAtomic(
   if (!bundle || !bundle.auth.currentUser) {
     throw new Error('Brak aktywnej sesji chmurowej.');
   }
-  const now = Date.now();
-  const actorUid = bundle.auth.currentUser.uid;
-  const batch = writeBatch(bundle.db);
-
-  batch.set(doc(bundle.db, COLLECTIONS.AUTHORIZED_USERS, req.uid), {
-    uid: req.uid,
-    displayName: req.displayName || (req.email ? req.email.split('@')[0] : 'Gość (anonim)'),
-    role,
-    enabled: true,
-    updatedAt: now,
-    updatedByUid: actorUid,
-    serverUpdatedAt: serverTimestamp(),
-    schemaVersion: SCHEMA_VERSION,
-  });
-
-  batch.set(doc(bundle.db, COLLECTIONS.GATE_USER_ROLES, req.uid), {
-    uid: req.uid,
-    role,
-    enabled: true,
-    updatedAt: now,
-    updatedByUid: actorUid,
-    serverUpdatedAt: serverTimestamp(),
-    schemaVersion: SCHEMA_VERSION,
-  });
-
-  batch.delete(doc(bundle.db, COLLECTIONS.ACCESS_REQUESTS, req.uid));
-  await batch.commit();
+  const functions = getFunctions(bundle.app, getFirebaseEnv().functionsRegion);
+  const approve = httpsCallable<
+    { targetUid: string; role: UserRole },
+    { ok: boolean; targetUid: string; role: UserRole; enabled: boolean }
+  >(functions, 'approveWmsAccessRequest');
+  await approve({ targetUid: req.uid, role });
 }
 
 export async function rejectAccessRequest(uid: string): Promise<void> {
@@ -230,46 +208,22 @@ export async function updateTeamMemberFirebaseAtomic(input: {
   if (!bundle || !bundle.auth.currentUser) {
     throw new Error('Brak aktywnej sesji chmurowej.');
   }
-  const now = Date.now();
-  const uid = bundle.auth.currentUser.uid;
-  const batch = writeBatch(bundle.db);
-
-  batch.set(
-    doc(bundle.db, COLLECTIONS.GATE_USER_ROLES, input.target.uid),
-    {
-      uid: input.target.uid,
-      role: input.nextRole,
-      enabled: input.nextEnabled,
-      updatedAt: now,
-      updatedByUid: uid,
-      serverUpdatedAt: serverTimestamp(),
-      schemaVersion: SCHEMA_VERSION,
-    },
-    { merge: true },
-  );
-
-  batch.set(
-    doc(bundle.db, COLLECTIONS.AUTHORIZED_USERS, input.target.uid),
-    {
-      uid: input.target.uid,
-      displayName: input.target.displayName,
-      role: input.nextRole,
-      enabled: input.nextEnabled,
-      updatedAt: now,
-      updatedByUid: uid,
-      serverUpdatedAt: serverTimestamp(),
-      schemaVersion: SCHEMA_VERSION,
-    },
-    { merge: true },
-  );
-
-  await batch.commit();
-
+  const functions = getFunctions(bundle.app, getFirebaseEnv().functionsRegion);
+  const update = httpsCallable<
+    { targetUid: string; role: UserRole; enabled: boolean },
+    { ok: boolean; targetUid: string; role: UserRole; enabled: boolean }
+  >(functions, 'setWmsUserRole');
+  await update({
+    targetUid: input.target.uid,
+    role: input.nextRole,
+    enabled: input.nextEnabled,
+  });
+  const updatedAt = Date.now();
   return {
     ...input.target,
     role: input.nextRole,
     enabled: input.nextEnabled,
-    updatedAt: now,
-    updatedByUid: uid,
+    updatedAt,
+    updatedByUid: bundle.auth.currentUser.uid,
   };
 }

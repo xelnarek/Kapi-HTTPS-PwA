@@ -20,13 +20,14 @@ interface PrinterProfilesCardProps {
   pinging: boolean;
   onSaveConfig: (patch: {
     bridgeUrl?: string;
+    bridgeToken?: string;
     dpi?: ZebraDpi;
     labelPreset?: ZebraLabelPreset;
     darkness?: number;
     speed?: number;
     activeProfileId?: string;
   }) => Promise<boolean>;
-  onPingBridge: (url?: string) => Promise<unknown>;
+  onPingBridge: (url?: string, token?: string) => Promise<unknown>;
   onToast: (msg: string, tone?: 'info' | 'warning' | 'danger') => void;
 }
 
@@ -42,6 +43,7 @@ export function PrinterProfilesCard({
   onToast,
 }: PrinterProfilesCardProps) {
   const [bridgeInput, setBridgeInput] = useState(config.bridgeUrl);
+  const [bridgeTokenInput, setBridgeTokenInput] = useState(config.bridgeToken ?? '');
   const [profileName, setProfileName] = useState('');
   const [profiles, setProfiles] = useState<ZebraPrinterProfile[]>([]);
   const [darkness, setDarkness] = useState(() => clampDarkness(config.darkness));
@@ -49,9 +51,10 @@ export function PrinterProfilesCard({
 
   useEffect(() => {
     setBridgeInput(config.bridgeUrl);
+    setBridgeTokenInput(config.bridgeToken ?? '');
     setDarkness(clampDarkness(config.darkness));
     setSpeed(clampSpeed(config.speed));
-  }, [config.bridgeUrl, config.darkness, config.speed]);
+  }, [config.bridgeUrl, config.bridgeToken, config.darkness, config.speed]);
 
   const reloadProfiles = async () => {
     setProfiles(await listZebraProfiles());
@@ -164,6 +167,18 @@ export function PrinterProfilesCard({
         placeholder="http://192.168.1.50:8080"
         className="w-full min-h-[42px] px-3 rounded-lg bg-[#0F1318] border border-[#313E50] text-[13px] text-[#E3E8EF] font-mono placeholder:text-[#738296]"
       />
+      <label className="block space-y-1">
+        <span className="text-[11px] text-[#8896AA] font-semibold">TOKEN MOSTKA (BEARER)</span>
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={bridgeTokenInput}
+          onChange={(e) => setBridgeTokenInput(e.target.value)}
+          placeholder="Token skonfigurowany na serwerze Zebra"
+          className="w-full min-h-[42px] px-3 rounded-lg bg-[#0F1318] border border-[#313E50] text-[13px] text-[#E3E8EF] font-mono placeholder:text-[#738296]"
+        />
+        <span className="block text-[10px] leading-relaxed text-[#8896AA]">Token jest przechowywany lokalnie w tej przeglądarce. Nie udostępniaj go w profilu współdzielonym.</span>
+      </label>
       {bridgeValidation && !bridgeValidation.ok && (
         <p className="text-[12px] text-[#E06C6C]">{bridgeValidation.error}</p>
       )}
@@ -238,7 +253,7 @@ export function PrinterProfilesCard({
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={() => void onSaveConfig({ bridgeUrl: bridgeInput, darkness, speed })}
+          onClick={() => void onSaveConfig({ bridgeUrl: bridgeInput, bridgeToken: bridgeTokenInput, darkness, speed })}
           className="min-h-[42px] rounded-lg bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF]"
         >
           Zapisz ustawienia
@@ -246,7 +261,7 @@ export function PrinterProfilesCard({
         <button
           type="button"
           disabled={pinging || !bridgeInput.trim()}
-          onClick={() => void onPingBridge(bridgeInput)}
+          onClick={() => void onSaveConfig({ bridgeUrl: bridgeInput, bridgeToken: bridgeTokenInput }).then((ok) => { if (ok) void onPingBridge(bridgeInput, bridgeTokenInput); })}
           className="min-h-[42px] rounded-lg bg-[#1B222C] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF] flex items-center justify-center gap-1.5 disabled:opacity-50"
         >
           <Wifi className={`w-4 h-4 ${pinging ? 'text-[#6B9EC8]' : 'text-[#97A3B4]'}`} aria-hidden="true" />

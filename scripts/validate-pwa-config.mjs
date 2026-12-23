@@ -21,6 +21,18 @@ for (const rel of ['package.json', 'tsconfig.json', 'firebase.json', 'firestore.
   }
 }
 
+// 1a. Validate the named production database and Functions source.
+const firebaseConfig = JSON.parse(readText('firebase.json'));
+const firestoreConfigs = Array.isArray(firebaseConfig.firestore)
+  ? firebaseConfig.firestore
+  : (firebaseConfig.firestore ? [firebaseConfig.firestore] : []);
+check(
+  firestoreConfigs.some((item) => item.database === 'ai-studio-kapikluskawms-46ec0d18-561c-48fb-a204-488fd1c619a9'),
+  'firebase.json must target the named KapiKluska WMS Firestore database',
+);
+check(firebaseConfig.functions?.source === 'functions', 'firebase.json must point to the Firebase Functions source directory');
+check(fs.existsSync(path.join(ROOT, 'functions/src/index.ts')), 'Firebase Functions entry point is missing');
+
 // 2. Check .env.example <-> src/config/env.ts consistency for VITE_*
 const envExample = readText('.env.example');
 const envTs = readText('src/config/env.ts');
@@ -80,6 +92,11 @@ check(
   /match\s+\/gate_dispatch_reopen_history\/\{entryId\}[\s\S]*?allow update, delete:\s*if false;/.test(firestoreRules),
   'firestore.rules gate_dispatch_reopen_history must be immutable (allow update, delete: if false)',
 );
+
+// 5a. Check WMS identity and session-revocation invariants.
+check(!firestoreRules.includes('isBootstrappedAdmin'), 'firestore.rules must not contain a hardcoded email-based Administrator bypass');
+check(firestoreRules.includes('authSessionIsCurrent') && firestoreRules.includes('roleSessionIsCurrent'), 'firestore.rules must validate sessionRevokedAt before granting WMS access');
+check(firestoreRules.includes('user_admin_logs'), 'firestore.rules must define the restricted WMS administration audit collection');
 
 // 6. Check storage.rules invariants
 const storageRules = readText('storage.rules');

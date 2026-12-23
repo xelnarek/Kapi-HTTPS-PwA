@@ -23,6 +23,7 @@ export interface ZebraDraftTarget {
 const DEFAULT_CONFIG: ZebraConfigRecord = {
   id: 'default',
   bridgeUrl: '',
+  bridgeToken: '',
   dpi: 203,
   labelPreset: '100x150',
   darkness: 15,
@@ -65,6 +66,7 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
   const saveConfig = useCallback(
     async (patch: {
       bridgeUrl?: string;
+      bridgeToken?: string;
       dpi?: ZebraDpi;
       labelPreset?: ZebraLabelPreset;
       darkness?: number;
@@ -82,6 +84,7 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
       const next: ZebraConfigRecord = {
         id: 'default',
         bridgeUrl: nextUrl ? (validateZebraBridgeUrl(nextUrl).normalizedUrl ?? nextUrl) : '',
+        bridgeToken: patch.bridgeToken !== undefined ? patch.bridgeToken.trim() : (config.bridgeToken ?? ''),
         dpi: patch.dpi ?? config.dpi,
         labelPreset: patch.labelPreset ?? config.labelPreset,
         darkness: patch.darkness ?? config.darkness ?? 15,
@@ -103,11 +106,12 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
   );
 
   const pingBridge = useCallback(
-    async (overrideUrl?: string) => {
+    async (overrideUrl?: string, overrideToken?: string) => {
       const url = overrideUrl ?? config.bridgeUrl;
+      const token = overrideToken ?? config.bridgeToken;
       setPinging(true);
       try {
-        const res = await pingZebraBridge(url);
+        const res = await pingZebraBridge(url, token);
         setBridgeOnline(res.ok);
         if (res.ok) {
           const hs = res.hostStatus;
@@ -127,7 +131,7 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
         setPinging(false);
       }
     },
-    [config.bridgeUrl, onToast],
+    [config.bridgeUrl, config.bridgeToken, onToast],
   );
 
   const sendJob = useCallback(
@@ -149,6 +153,7 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
       const res = await sendZplToBridge(config.bridgeUrl, job.zplPayload, {
         jobKey: `${job.id}:${job.attempts}`,
         verifyBeforePrint: true,
+        bridgeToken: config.bridgeToken,
       });
       const updated: PrintQueueItem = {
         ...job,
@@ -168,7 +173,7 @@ export function useZebraState(onToast: (message: string, tone?: 'info' | 'warnin
       else onToast(res.error ?? 'Nie udało się wysłać etykiety.', res.uncertainDelivery ? 'warning' : 'danger');
       return res.ok;
     },
-    [config.bridgeUrl, handleStorageError, onToast, reload],
+    [config.bridgeUrl, config.bridgeToken, handleStorageError, onToast, reload],
   );
 
   const enqueueJob = useCallback(
