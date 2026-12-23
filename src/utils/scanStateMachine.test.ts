@@ -48,6 +48,7 @@ function createMemoryPackageRepo(seed: PackageRecord[] = []): WmsRepository {
     async batchUpsertPackages() { return []; },
     async batchUpdatePackageStatus() {},
     async batchUpdatePackageSector() {},
+    async batchIssuePackagesToSector() { return { updated: 0, skippedIssued: 0 }; },
     async deletePackages() {},
     async clearPackages() { rows.clear(); },
     async upsertAtypicalRecord() { throw new Error('unused'); },
@@ -121,7 +122,26 @@ test('processScanBatch serializes parallel multi-pack increments and enforces OC
     createdByUid: 'u1',
     updatedByUid: 'u1',
   };
-  const repo = createMemoryPackageRepo([seededIssued, seededWaiting]);
+  const seededMulti: PackageRecord = {
+    id: 'pkg-multi',
+    awb: '11111111111',
+    carrier: PackageCarrier.FEDEX,
+    sector: PackageSector.BRAK,
+    status: PackageStatus.OCZEKIWANIE,
+    colliTotal: 5,
+    colliScanned: 0,
+    weightKg: 8,
+    isMulti: true,
+    notes: '',
+    createdAt: 1000,
+    updatedAt: 1000,
+    isDemoOrTest: false,
+    serverUpdatedAt: null,
+    schemaVersion: 10,
+    createdByUid: 'u1',
+    updatedByUid: 'u1',
+  };
+  const repo = createMemoryPackageRepo([seededIssued, seededWaiting, seededMulti]);
   const parsedMulti = [classifySingleToken('11111111111')];
 
   const [o1, o2, o3] = await Promise.all([
@@ -131,7 +151,7 @@ test('processScanBatch serializes parallel multi-pack increments and enforces OC
       multiEnabled: true,
       multiTotal: 5,
       carrierOverride: 'ALL',
-      packages: [],
+      packages: [seededIssued, seededWaiting, seededMulti],
       repo,
       uid: 'u1',
       operatorName: 'Piotr',
@@ -143,7 +163,7 @@ test('processScanBatch serializes parallel multi-pack increments and enforces OC
       multiEnabled: true,
       multiTotal: 5,
       carrierOverride: 'ALL',
-      packages: [],
+      packages: [seededIssued, seededWaiting, seededMulti],
       repo,
       uid: 'u1',
       operatorName: 'Piotr',
@@ -155,7 +175,7 @@ test('processScanBatch serializes parallel multi-pack increments and enforces OC
       multiEnabled: true,
       multiTotal: 5,
       carrierOverride: 'ALL',
-      packages: [],
+      packages: [seededIssued, seededWaiting, seededMulti],
       repo,
       uid: 'u1',
       operatorName: 'Piotr',
@@ -252,4 +272,89 @@ test('processScanBatch serializes parallel multi-pack increments and enforces OC
   assert.equal(dupWithSector.feedback, 'warn');
   assert.equal(dupWithSector.detail.wasAlreadyIssued, true);
   assert.equal(dupWithSector.detail.sector, PackageSector.PATON);
+
+  const unknownOutcome = await processScanBatch({
+    items: [classifySingleToken('9999999999')],
+    sector: PackageSector.PATON,
+    multiEnabled: false,
+    multiTotal: 1,
+    carrierOverride: 'ALL',
+    packages: [seededIssued, seededWaiting],
+    repo,
+    uid: 'u1',
+    operatorName: 'Piotr',
+    onNotify: () => {},
+  });
+  assert.equal(unknownOutcome.feedback, 'err');
+  assert.equal(unknownOutcome.detail.headline, 'BRAK PACZKI W BAZIE');
+});
+
+test('processScanBatch auto-detects 1/N counter from label and completes multi-pack without manual toggle', async () => {
+  clearScanOverlayCache();
+  const repo = createMemoryPackageRepo([]);
+  const imported = await processScanBatch({
+    items: [classifySingleToken('JJD00034019283746 3szt')],
+    sector: PackageSector.BRAK,
+    multiEnabled: false,
+    multiTotal: 1,
+    carrierOverride: 'ALL',
+    defaultStatus: PackageStatus.OCZEKIWANIE,
+    packages: [],
+    repo,
+    uid: 'u1',
+    operatorName: 'Piotr',
+    onNotify: () => {},
+  });
+  assert.equal(imported.feedback, 'ok');
+  assert.equal(imported.detail.record?.status, PackageStatus.OCZEKIWANIE);
+  assert.equal(imported.detail.record?.colliTotal, 3);
+  assert.equal(imported.detail.record?.colliScanned, 0);
+
+  let current = imported.detail.record!;
+  const s1 = await processScanBatch({
+    items: [classifySingleToken('JJD00034019283746 1/3')],
+    sector: PackageSector.BRAK,
+    multiEnabled: false,
+    multiTotal: 1,
+    carrierOverride: 'ALL',
+    packages: [current],
+    repo,
+    uid: 'u1',
+    operatorName: 'Piotr',
+    onNotify: () => {},
+  });
+  assert.equal(s1.detail.colliScanned, 1);
+  assert.equal(s1.detail.headline, 'SKAN ZJAZDU (1/3)');
+  current = s1.detail.record!;
+
+  const s2 = await processScanBatch({
+    items: [classifySingleToken('JJD00034019283746 2/3')],
+    sector: PackageSector.BRAK,
+    multiEnabled: false,
+    multiTotal: 1,
+    carrierOverride: 'ALL',
+    packages: [current],
+    repo,
+    uid: 'u1',
+    operatorName: 'Piotr',
+    onNotify: () => {},
+  });
+  assert.equal(s2.detail.colliScanned, 2);
+  current = s2.detail.record!;
+
+  const s3 = await processScanBatch({
+    items: [classifySingleToken('JJD00034019283746 3/3')],
+    sector: PackageSector.BRAK,
+    multiEnabled: false,
+    multiTotal: 1,
+    carrierOverride: 'ALL',
+    packages: [current],
+    repo,
+    uid: 'u1',
+    operatorName: 'Piotr',
+    onNotify: () => {},
+  });
+  assert.equal(s3.detail.colliScanned, 3);
+  assert.equal(s3.detail.headline, 'KOMPLET WIELOPACZKI (3/3)');
+  assert.equal(s3.detail.isComplete, true);
 });

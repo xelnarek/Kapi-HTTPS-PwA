@@ -30,6 +30,7 @@ interface TopBarProps {
   pendingCount: number;
   deadLetterCount: number;
   conflictCount?: number;
+  onlineDevicesCount?: number;
   pausedForAuth?: boolean;
   lastSyncAt?: number | null;
   printerConnected: boolean;
@@ -47,6 +48,7 @@ interface TopBarProps {
   onOpenZebra: () => void;
   onSwitchDepartment: () => void;
   onOpenDeadLetters: () => void;
+  onOpenConflicts?: () => void;
   onLogout: () => void;
 }
 
@@ -58,6 +60,7 @@ export function TopBar({
   pendingCount,
   deadLetterCount,
   conflictCount = 0,
+  onlineDevicesCount,
   pausedForAuth = false,
   lastSyncAt = null,
   printerConnected,
@@ -75,6 +78,7 @@ export function TopBar({
   onOpenZebra,
   onSwitchDepartment,
   onOpenDeadLetters,
+  onOpenConflicts,
   onLogout,
 }: TopBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -181,10 +185,12 @@ export function TopBar({
               pendingCount={pendingCount}
               deadLetterCount={deadLetterCount}
               conflictCount={conflictCount}
+              onlineDevicesCount={onlineDevicesCount}
               pausedForAuth={pausedForAuth}
               lastSyncAt={lastSyncAt}
               onSyncNow={() => onSyncNow?.()}
               onOpenDeadLetters={onOpenDeadLetters}
+              onOpenConflicts={onOpenConflicts}
               onClose={() => setSyncOpen(false)}
             />
           </div>

@@ -50,6 +50,7 @@ interface PaczkiTabRouterProps {
   onCompleteMultiPack: (pkg: PackageRecord) => Promise<PackageRecord | null>;
   onUndoLast: () => Promise<void>;
   onAssignSector: (ids: string[], sector: PackageSector) => Promise<void>;
+  onBulkIssueSector: (ids: string[], sector: PackageSector) => Promise<void>;
   onAssignStatus: (ids: string[], status: PackageStatus) => Promise<void>;
   onDeletePackages: (ids: string[]) => Promise<void>;
   onOpenZebra: (target: ZebraDraftTarget) => void;
@@ -76,6 +77,7 @@ export function PaczkiTabRouter({
   onCompleteMultiPack,
   onUndoLast,
   onAssignSector,
+  onBulkIssueSector,
   onAssignStatus,
   onDeletePackages,
   onOpenZebra,
@@ -112,6 +114,7 @@ export function PaczkiTabRouter({
             userRole={userRole}
             operatorName={operatorName}
             onAssignSector={onAssignSector}
+            onBulkIssueSector={onBulkIssueSector}
             onAssignStatus={onAssignStatus}
             onDeletePackages={onDeletePackages}
             onImportPackages={onBatchUpsertPackages}

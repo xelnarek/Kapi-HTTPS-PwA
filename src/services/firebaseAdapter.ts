@@ -20,47 +20,21 @@ import {
   loadOlderUnitsRemote,
 } from './repoHistoryLoaders';
 import {
-  approveDeliveryExportReportOp,
-  closeDeliveryFormingOp,
-  deleteGateDeliveryOp,
-  deleteGateUnitOp,
-  saveGateDeliveryOp,
-  saveGateDispatchOp,
-  saveGateUnitsOp,
-  setDispatchUnitLoadedOp,
-  updateGateUnitStateOp,
-  type GateDeliveryInput,
-  type GateDispatchInput,
-  type GateUnitInput,
+  approveDeliveryExportReportOp, closeDeliveryFormingOp, deleteGateDeliveryOp, deleteGateUnitOp,
+  saveGateDeliveryOp, saveGateDispatchOp, saveGateUnitsOp, setDispatchUnitLoadedOp, updateGateUnitStateOp,
+  type GateDeliveryInput, type GateDispatchInput, type GateUnitInput,
 } from './gateCrudHelper';
 import {
-  anonymizeExpiredDriversOp,
-  checkoutGateDriverOp,
-  saveGateDriverOp,
-  undoCheckoutGateDriverOp,
-  type GateDriverInput,
+  anonymizeExpiredDriversOp, checkoutGateDriverOp, saveGateDriverOp, undoCheckoutGateDriverOp, type GateDriverInput,
 } from './gateDriverRepoHelper';
 import {
-  addLocalPhotoOp,
-  deletePhotoOp,
-  purgeExpiredLocalPhotosOp,
-  uploadOrRetryPhotoLive,
-  type AddPhotoInput,
+  addLocalPhotoOp, deletePhotoOp, purgeExpiredLocalPhotosOp, uploadOrRetryPhotoLive, type AddPhotoInput,
 } from './gatePhotoRepoHelper';
 import { assignUnitInFirebaseTx, loadArchivedDispatchesFirebase } from './gateFirebaseTx';
-import {
-  assignUnitLocal,
-  closeDispatchLocal,
-  reopenDispatchLocal,
-  unassignUnitLocal,
-} from './gateRepoHelper';
-import type {
-  AtypicalUpsertInput,
-  PackageUpsertInput,
-  RepositoryStateListener,
-  WmsRepository,
-} from './repository';
-import { batchUpdatePackagesField, savePackageRecordLocal } from './packageLocalOps';
+import { assignUnitLocal, closeDispatchLocal, reopenDispatchLocal, unassignUnitLocal } from './gateRepoHelper';
+import type { AtypicalUpsertInput, PackageUpsertInput, RepositoryStateListener, WmsRepository } from './repository';
+import { acceptServerConflictRecord, pullLatestPackagesAndAtypical } from './packageFirebaseSync';
+import { batchIssuePackagesLocal, batchUpdatePackagesField, savePackageRecordLocal } from './packageLocalOps';
 import { buildAndSaveAtypicalRecord, removeAtypicalRecordAndPhoto } from './t1RepoHelper';
 
 export class FirebaseAdapter implements WmsRepository {
@@ -90,8 +64,13 @@ export class FirebaseAdapter implements WmsRepository {
           return false;
         }
       },
+      onConflictAcceptedServer: async (conflict) => {
+        await acceptServerConflictRecord(conflict);
+        await this.emitAllFromLocal();
+      },
     });
     this.restartListeners();
+    void this.forceCloudRefresh().catch(() => undefined);
   }
 
   subscribe(listener: RepositoryStateListener): () => void {
@@ -143,6 +122,12 @@ export class FirebaseAdapter implements WmsRepository {
   async batchUpdatePackageSector(ids: string[], sector: PackageSector, updatedByUid: string, _operatorName: string) {
     await batchUpdatePackagesField(ids, { sector }, updatedByUid, 'FIREBASE');
     await this.emitAllFromLocal();
+  }
+
+  async batchIssuePackagesToSector(ids: string[], sector: PackageSector, updatedByUid: string, _operatorName: string) {
+    const res = await batchIssuePackagesLocal(ids, sector, updatedByUid, 'FIREBASE');
+    await this.emitAllFromLocal();
+    return res;
   }
 
   async deletePackages(ids: string[], _updatedByUid: string, _operatorName: string) {
@@ -337,6 +322,12 @@ export class FirebaseAdapter implements WmsRepository {
 
   async refreshGateData(): Promise<void> {
     await this.emitAllFromLocal();
+  }
+
+  async forceCloudRefresh() {
+    const res = await pullLatestPackagesAndAtypical();
+    await this.emitAllFromLocal();
+    return res;
   }
 
   dispose(): void {

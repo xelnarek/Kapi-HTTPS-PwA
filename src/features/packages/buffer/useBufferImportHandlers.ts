@@ -72,20 +72,23 @@ export function useBufferImportHandlers({
   };
 
   const toUpsertPayload = (list: BufferItem[]): PackageUpsertInput[] =>
-    list.map((item) => ({
-      awb: item.awb,
-      carrier: item.carrier,
-      sector: item.sector,
-      status: item.status,
-      colliTotal: Math.max(1, Math.round(item.colliTotal)),
-      colliScanned: Math.max(1, Math.round(item.colliTotal)),
-      weightKg: Math.max(0, Math.round(item.weightKg * 100) / 100),
-      isMulti: item.colliTotal > 1,
-      notes: item.notes,
-      createdByUid: uid,
-      updatedByUid: uid,
-      operatorName,
-    }));
+    list.map((item) => {
+      const total = Math.max(1, Math.round(item.colliTotal));
+      return {
+        awb: item.awb,
+        carrier: item.carrier,
+        sector: item.sector,
+        status: item.status,
+        colliTotal: total,
+        colliScanned: item.status === PackageStatus.OCZEKIWANIE && total > 1 ? 0 : total,
+        weightKg: Math.max(0, Math.round(item.weightKg * 100) / 100),
+        isMulti: total > 1,
+        notes: item.notes,
+        createdByUid: uid,
+        updatedByUid: uid,
+        operatorName,
+      };
+    });
 
   const persistItems = async (next: BufferItem[]) => {
     const reconciled = reconcileBufferItems(next, existingDbAwbs);

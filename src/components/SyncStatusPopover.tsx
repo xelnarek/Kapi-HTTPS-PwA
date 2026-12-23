@@ -9,10 +9,12 @@ interface SyncStatusPopoverProps {
   pendingCount: number;
   deadLetterCount: number;
   conflictCount?: number;
+  onlineDevicesCount?: number;
   pausedForAuth?: boolean;
   lastSyncAt?: number | null;
   onSyncNow: () => void;
   onOpenDeadLetters: () => void;
+  onOpenConflicts?: () => void;
   onClose: () => void;
 }
 
@@ -32,10 +34,12 @@ export function SyncStatusPopover({
   pendingCount,
   deadLetterCount,
   conflictCount = 0,
+  onlineDevicesCount,
   pausedForAuth = false,
   lastSyncAt,
   onSyncNow,
   onOpenDeadLetters,
+  onOpenConflicts,
   onClose,
 }: SyncStatusPopoverProps) {
   if (!open) return null;
@@ -90,6 +94,12 @@ export function SyncStatusPopover({
           <dd className={`font-mono text-right ${deadLetterCount > 0 ? 'text-[#E06C6C]' : 'text-[#3BB273]'}`}>
             {deadLetterCount}
           </dd>
+          {repoMode === 'FIREBASE' && onlineDevicesCount !== undefined && (
+            <>
+              <dt className="text-[#8896AA]">Urządzenia online</dt>
+              <dd className="text-[#3BB273] font-mono text-right">{onlineDevicesCount}</dd>
+            </>
+          )}
           {conflictCount > 0 && (
             <>
               <dt className="text-[#8896AA]">Konflikty</dt>
@@ -117,6 +127,20 @@ export function SyncStatusPopover({
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Synchronizuj teraz</span>
           </button>
+
+          {conflictCount > 0 && onOpenConflicts && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenConflicts();
+                onClose();
+              }}
+              className="w-full min-h-[38px] px-3 rounded-lg bg-[#141920] border border-[#D6983A]/55 hover:border-[#D6983A] text-[#D6983A] text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Rozwiąż konflikty ({conflictCount})</span>
+            </button>
+          )}
 
           {deadLetterCount > 0 && (
             <button

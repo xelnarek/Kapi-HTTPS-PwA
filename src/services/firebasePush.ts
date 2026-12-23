@@ -1,10 +1,11 @@
 import { deleteDoc, doc, serverTimestamp, setDoc, Timestamp } from 'firebase/firestore';
 import { COLLECTIONS } from '../config/constants';
 import { getFirebaseBundle } from '../config/firebase';
-import { SyncOpType, type SyncOutboxItem } from '../types/sync';
+import { SyncOpType, type SyncConflictRecord, type SyncOutboxItem } from '../types/sync';
 import { buildFirestoreErrorInfo, OperationType } from '../utils/firestoreErrors';
 import { safeLog } from '../config/env';
 import { clearCollectionRemote } from './firebasePagination';
+import { pushPackageWithTransaction } from './packageFirebaseSync';
 
 const FORBIDDEN_AUDIT_PII_KEYS = ['email', 'phone', 'pesel', 'driverName', 'notes'] as const;
 
@@ -71,6 +72,7 @@ export async function pushFirebaseOutboxItem(item: SyncOutboxItem): Promise<{
   ok: boolean;
   errorCode?: 'unauthenticated' | 'permission-denied' | 'conflict' | 'transient';
   errorMessage?: string;
+  conflict?: SyncConflictRecord;
 }> {
   const bundle = getFirebaseBundle();
   if (!bundle || !bundle.auth.currentUser) {
@@ -94,15 +96,15 @@ export async function pushFirebaseOutboxItem(item: SyncOutboxItem): Promise<{
         return { ok: true };
       }
 
+      if (item.entityType === COLLECTIONS.PACKAGES) {
+        return await pushPackageWithTransaction(bundle.db, item.entityKey, rawPayload, uid);
+      }
+
       const withRetention = normalizeRetentionFieldForFirestore(item.entityType, rawPayload);
-      const isInitialPackageCreate =
-        item.entityType === COLLECTIONS.PACKAGES &&
-        (rawPayload.serverUpdatedAt === null || rawPayload.serverUpdatedAt === undefined || !rawPayload.createdByUid);
       await setDoc(
         ref,
         {
           ...withRetention,
-          ...(isInitialPackageCreate ? { createdByUid: uid } : {}),
           updatedByUid: uid,
           serverUpdatedAt: serverTimestamp(),
         },

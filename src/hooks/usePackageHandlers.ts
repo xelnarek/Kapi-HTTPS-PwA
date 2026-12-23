@@ -136,7 +136,7 @@ export function usePackageHandlers({
         updatedByUid: uid,
         operatorName,
       });
-      triggerScanFeedback('ok', `Całość ${total} z ${total}`);
+      triggerScanFeedback('ok', `Komplet wielopaczki ${total} z ${total}`, { multiComplete: total > 1 });
       notify('ok', `Potwierdzono całość wielopaczki ${pkg.awb}: ${total}/${total} szt.`);
       return saved;
     },
@@ -159,6 +159,20 @@ export function usePackageHandlers({
       if (!uid || ids.length === 0) return;
       await repo.batchUpdatePackageSector(ids, sector, uid, operatorName);
       notify('ok', `Przypisano sektor ${SECTOR_LABELS[sector]} (${ids.length}).`);
+    },
+    [uid, repo, operatorName, notify],
+  );
+
+  const handleBulkIssueSector = useCallback(
+    async (ids: string[], sector: PackageSector) => {
+      if (!uid || ids.length === 0) return;
+      const { updated, skippedIssued } = await repo.batchIssuePackagesToSector(ids, sector, uid, operatorName);
+      if (updated === 0) {
+        notify('warn', `Wszystkie zaznaczone paczki były już wydane (pominięto ${skippedIssued}).`);
+        return;
+      }
+      const skipNote = skippedIssued > 0 ? ` (pominięto ${skippedIssued} już wydanych)` : '';
+      notify('ok', `Wydano ${updated} paczek do sektora ${SECTOR_LABELS[sector]}${skipNote}.`);
     },
     [uid, repo, operatorName, notify],
   );
@@ -203,6 +217,7 @@ export function usePackageHandlers({
     handleCompleteMultiPack,
     handleUndoLast,
     handleAssignSector,
+    handleBulkIssueSector,
     handleAssignStatus,
     handleDeletePackages,
     handleClearAll,

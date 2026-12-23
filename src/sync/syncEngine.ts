@@ -31,6 +31,7 @@ export type SyncTransportHandler = (item: SyncOutboxItem) => Promise<{
   ok: boolean;
   errorCode?: 'unauthenticated' | 'permission-denied' | 'conflict' | 'transient';
   errorMessage?: string;
+  conflict?: SyncConflictRecord;
 }>;
 
 export class SyncEngine {
@@ -43,13 +44,16 @@ export class SyncEngine {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<(snap: SyncSnapshot) => void>();
   private onAuthRefreshRequested?: () => Promise<boolean>;
+  private onConflictAcceptedServer?: (conflict: SyncConflictRecord) => Promise<void>;
 
   configure(options: {
     transport: SyncTransportHandler;
     onAuthRefreshRequested?: () => Promise<boolean>;
+    onConflictAcceptedServer?: (conflict: SyncConflictRecord) => Promise<void>;
   }): void {
     this.transport = options.transport;
     this.onAuthRefreshRequested = options.onAuthRefreshRequested;
+    this.onConflictAcceptedServer = options.onConflictAcceptedServer;
     this.pausedForAuth = false;
   }
 
@@ -164,6 +168,11 @@ export class SyncEngine {
               });
               return;
             }
+            if (result.errorCode === 'conflict') {
+              await kapiDb.syncOutbox.delete(item.id!);
+              if (result.conflict) this.conflicts.set(result.conflict.id, result.conflict);
+              return;
+            }
             const nextRetryCount = item.retryCount + 1;
             const isDead = nextRetryCount >= SYNC_LIMITS.MAX_RETRIES;
             await kapiDb.syncOutbox.update(item.id!, {
@@ -264,6 +273,15 @@ export class SyncEngine {
     this.conflicts.delete(conflictId);
     if (resolution.effectiveChoice === 'KEEP_LOCAL' && resolution.nextLocalPayload) {
       await this.enqueue(conflict.entityType, conflict.entityKey, SyncOpType.UPSERT, resolution.nextLocalPayload);
+    } else if (resolution.effectiveChoice === 'ACCEPT_SERVER') {
+      const stale = await kapiDb.syncOutbox
+        .where('entityType')
+        .equals(conflict.entityType)
+        .filter((row) => row.entityKey === conflict.entityKey)
+        .toArray();
+      const staleIds = stale.map((r) => r.id).filter((id): id is number => id !== undefined);
+      if (staleIds.length > 0) await kapiDb.syncOutbox.bulkDelete(staleIds);
+      if (this.onConflictAcceptedServer) await this.onConflictAcceptedServer(conflict);
     }
     await this.emitSnapshot();
     return { ok: true };

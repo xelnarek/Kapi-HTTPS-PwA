@@ -119,7 +119,8 @@ export function startFirebaseListeners(
                 syncEngine.reportConflict({
                   id: `${COLLECTIONS.PACKAGES}:${remote.id}`,
                   entityType: COLLECTIONS.PACKAGES,
-                  entityKey: remote.awb || remote.id,
+                  entityKey: remote.id,
+                  displayKey: remote.awb || remote.id,
                   localSummary: `${local.sector} · ${local.status} (${local.colliScanned}/${local.colliTotal})`,
                   remoteSummary: `${remote.sector} · ${remote.status} (${remote.colliScanned}/${remote.colliTotal})`,
                   localPayload: local,
@@ -252,7 +253,8 @@ export function startFirebaseListeners(
                 syncEngine.reportConflict({
                   id: `${COLLECTIONS.GATE_UNITS}:${unit.id}`,
                   entityType: COLLECTIONS.GATE_UNITS,
-                  entityKey: unit.unitCode || unit.id,
+                  entityKey: unit.id,
+                  displayKey: unit.unitCode || unit.id,
                   localSummary: `Przypisana lokalnie do ${local.activeDispatchId}`,
                   remoteSummary: `Zablokowana na serwerze w wydaniu ${unit.activeDispatchId}`,
                   localPayload: local,

@@ -28,6 +28,8 @@ interface AppOverlaysProps {
   setPinDialogOpen: (open: boolean) => void;
   deadLettersOpen: boolean;
   setDeadLettersOpen: (open: boolean) => void;
+  conflictsOpen?: boolean;
+  setConflictsOpen?: (open: boolean) => void;
   shiftHandoverOpen?: boolean;
   setShiftHandoverOpen?: (open: boolean) => void;
   voiceSettingsOpen?: boolean;
@@ -67,6 +69,8 @@ export function AppOverlays({
   setPinDialogOpen,
   deadLettersOpen,
   setDeadLettersOpen,
+  conflictsOpen: controlledConflictsOpen,
+  setConflictsOpen: setControlledConflictsOpen,
   shiftHandoverOpen = false,
   setShiftHandoverOpen,
   voiceSettingsOpen = false,
@@ -98,12 +102,14 @@ export function AppOverlays({
   onDismissToast,
   onNotifyByTone,
 }: AppOverlaysProps) {
-  const [conflictsOpen, setConflictsOpen] = useState(false);
+  const [internalConflictsOpen, setInternalConflictsOpen] = useState(false);
+  const conflictsOpen = controlledConflictsOpen ?? internalConflictsOpen;
+  const setConflictsOpen = setControlledConflictsOpen ?? setInternalConflictsOpen;
 
   useEffect(() => {
     if (conflicts.length > 0) setConflictsOpen(true);
     else setConflictsOpen(false);
-  }, [conflicts.length]);
+  }, [conflicts.length, setConflictsOpen]);
 
   return (
     <>

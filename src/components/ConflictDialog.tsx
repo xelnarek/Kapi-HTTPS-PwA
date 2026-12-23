@@ -64,7 +64,7 @@ export function ConflictDialog({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[12px] font-semibold text-[#E3E8EF] truncate">
-                      {conflict.entityType} · {conflict.entityKey}
+                      {conflict.entityType} · {conflict.displayKey ?? conflict.entityKey}
                     </span>
                     <span className="text-[11px] text-[#8896AA] tabular-nums shrink-0">
                       {WarehouseFormatters.formatDateTimeShort(conflict.createdAt)}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { canRoleDelete, UserRole } from '../../config/roles';
 import type { PackageUpsertInput } from '../../services/repository';
 import {
+  ACTIVE_SECTORS,
   CARRIER_LABELS,
   PackageCarrier,
   PackageSector,
@@ -27,6 +28,7 @@ interface DatabaseTabProps {
   userRole: UserRole;
   operatorName: string;
   onAssignSector: (ids: string[], sector: PackageSector) => Promise<void>;
+  onBulkIssueSector: (ids: string[], sector: PackageSector) => Promise<void>;
   onAssignStatus: (ids: string[], status: PackageStatus) => Promise<void>;
   onDeletePackages: (ids: string[]) => Promise<void>;
   onImportPackages: (items: PackageUpsertInput[]) => Promise<void>;
@@ -41,6 +43,7 @@ export function DatabaseTab({
   userRole,
   operatorName,
   onAssignSector,
+  onBulkIssueSector,
   onAssignStatus,
   onDeletePackages,
   onImportPackages,
@@ -196,6 +199,19 @@ export function DatabaseTab({
     setStatusDialogOpen(false);
   };
 
+  const handleBulkIssue = async (targetSector: PackageSector) => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    await onBulkIssueSector(ids, targetSector);
+    setSelectedIds(new Set());
+    setSelectionMode(false);
+  };
+
+  const issuableSelectedCount =
+    selectedIds.size > 0
+      ? filtered.filter((p) => selectedIds.has(p.id) && p.status !== PackageStatus.WYDANE).length
+      : 0;
+
   const printCount = selectedIds.size > 0 ? selectedIds.size : filtered.length;
 
   return (
@@ -246,26 +262,45 @@ export function DatabaseTab({
       <DatabaseSearchBar value={searchQuery} onChange={setSearchQuery} />
 
       {selectedIds.size > 0 && (
-        <div className="rounded-xl bg-[#1B222C] border border-[#6B9EC8]/60 p-2.5 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[12px] font-semibold text-[#6B9EC8] tabular-nums">
-            Zaznaczono: {selectedIds.size}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" onClick={() => setSectorDialogOpen(true)} className="min-h-[36px] px-2.5 rounded-lg bg-[#141920] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF]">
-              Zmień sektor
-            </button>
-            <button type="button" onClick={() => setStatusDialogOpen(true)} className="min-h-[36px] px-2.5 rounded-lg bg-[#141920] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF]">
-              Zmień status
-            </button>
-            <button
-              type="button"
-              disabled={!canDelete}
-              onClick={() => setBulkDeleteConfirmOpen(true)}
-              className="min-h-[36px] px-2.5 rounded-lg bg-[#141920] border border-[#E06C6C]/45 text-[12px] font-semibold text-[#E06C6C] disabled:opacity-35"
-            >
-              Usuń zaznaczone
-            </button>
+        <div className="rounded-xl bg-[#1B222C] border border-[#6B9EC8]/60 p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[12px] font-semibold text-[#6B9EC8] tabular-nums">
+              Zaznaczono: {selectedIds.size}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => setSectorDialogOpen(true)} className="min-h-[36px] px-2.5 rounded-lg bg-[#141920] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF]">
+                Zmień sektor
+              </button>
+              <button type="button" onClick={() => setStatusDialogOpen(true)} className="min-h-[36px] px-2.5 rounded-lg bg-[#141920] border border-[#313E50] text-[12px] font-semibold text-[#E3E8EF]">
+                Zmień status
+              </button>
+              <button
+                type="button"
+                disabled={!canDelete}
+                onClick={() => setBulkDeleteConfirmOpen(true)}
+                className="min-h-[36px] px-2.5 rounded-lg bg-[#141920] border border-[#E06C6C]/45 text-[12px] font-semibold text-[#E06C6C] disabled:opacity-35"
+              >
+                Usuń zaznaczone
+              </button>
+            </div>
           </div>
+          {issuableSelectedCount > 0 && (
+            <div className="pt-2 border-t border-[#26303D] flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-[#3BB273] uppercase tracking-wide mr-1">
+                Wydaj od razu ({issuableSelectedCount}):
+              </span>
+              {ACTIVE_SECTORS.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => void handleBulkIssue(sec)}
+                  className="min-h-[36px] px-2.5 rounded-lg bg-[#3BB273]/18 border border-[#3BB273]/55 hover:bg-[#3BB273]/28 text-[12px] font-bold text-[#3BB273] transition-colors"
+                >
+                  {SECTOR_LABELS[sec]}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

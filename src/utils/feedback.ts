@@ -67,10 +67,23 @@ export interface ScanToneStep {
   wave: OscillatorType;
 }
 
-export function getScanFeedbackSpec(kind: FeedbackKind): {
+export type TonePreset = FeedbackKind | 'complete';
+
+export function getScanFeedbackSpec(kind: TonePreset): {
   tones: readonly ScanToneStep[];
   pulseClass: string;
 } {
+  if (kind === 'complete') {
+    return {
+      tones: [
+        { freq: 660, startOffset: 0, duration: 0.075, wave: 'triangle' },
+        { freq: 990, startOffset: 0.075, duration: 0.075, wave: 'triangle' },
+        { freq: 1320, startOffset: 0.15, duration: 0.09, wave: 'sine' },
+        { freq: 1760, startOffset: 0.24, duration: 0.16, wave: 'sine' },
+      ],
+      pulseClass: 'pulse-ok',
+    };
+  }
   if (kind === 'ok') {
     return {
       tones: [
@@ -98,7 +111,7 @@ export function getScanFeedbackSpec(kind: FeedbackKind): {
   };
 }
 
-export function playTone(kind: FeedbackKind): void {
+export function playTone(kind: TonePreset): void {
   const ctx = getAudioContext();
   if (!ctx) return;
 
@@ -132,10 +145,12 @@ export function playTone(kind: FeedbackKind): void {
   }
 }
 
-export function triggerVibration(kind: FeedbackKind): void {
+export function triggerVibration(kind: TonePreset): void {
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
   try {
-    if (kind === 'ok') {
+    if (kind === 'complete') {
+      navigator.vibrate([50, 45, 90]);
+    } else if (kind === 'ok') {
       navigator.vibrate(55);
     } else if (kind === 'warn') {
       navigator.vibrate(90);
@@ -173,12 +188,17 @@ export function speakPolish(text: string, forceMute?: boolean): void {
   }
 }
 
-export function triggerScanFeedback(kind: FeedbackKind, speechText?: string): void {
+export function triggerScanFeedback(
+  kind: FeedbackKind,
+  speechText?: string,
+  opts?: { multiComplete?: boolean },
+): void {
+  const tonePreset: TonePreset = kind === 'ok' && opts?.multiComplete ? 'complete' : kind;
   const mode = loadDevicePrefs().audioMode;
   if (mode !== 'MUTED') {
-    playTone(kind);
+    playTone(tonePreset);
   }
-  triggerVibration(kind);
+  triggerVibration(tonePreset);
   if (speechText) {
     speakPolish(speechText);
   }

@@ -1,8 +1,9 @@
 import { COLLECTIONS, SCHEMA_VERSION } from '../config/constants';
 import { kapiDb } from '../db/kapiDb';
 import { syncEngine } from '../sync/syncEngine';
-import type { PackageRecord, PackageSector, PackageStatus } from '../types/packages';
+import { PackageStatus, type PackageRecord, type PackageSector } from '../types/packages';
 import { SyncOpType } from '../types/sync';
+import { buildBulkIssuePatch } from './packageIssueHelper';
 import type { PackageUpsertInput } from './repository';
 
 export async function savePackageRecordLocal(
@@ -87,4 +88,33 @@ export async function batchUpdatePackagesField(
     }
   }
   return count;
+}
+
+export async function batchIssuePackagesLocal(
+  ids: string[],
+  sector: PackageSector,
+  updatedByUid: string,
+  mode: 'MOCK' | 'FIREBASE',
+): Promise<{ updated: number; skippedIssued: number }> {
+  const now = Date.now();
+  let updated = 0;
+  let skippedIssued = 0;
+  for (const id of ids) {
+    const existing = await kapiDb.packages.get(id);
+    if (!existing) continue;
+    if (existing.status === PackageStatus.WYDANE) {
+      skippedIssued++;
+      continue;
+    }
+    const next = buildBulkIssuePatch(existing, sector, updatedByUid, now, mode);
+    if (!next) continue;
+    await kapiDb.packages.put(next);
+    updated++;
+    if (mode === 'MOCK') {
+      void syncEngine.enqueue(COLLECTIONS.PACKAGES, next.id, SyncOpType.UPSERT, next);
+    } else {
+      await syncEngine.enqueue(COLLECTIONS.PACKAGES, next.id, SyncOpType.UPSERT, next);
+    }
+  }
+  return { updated, skippedIssued };
 }

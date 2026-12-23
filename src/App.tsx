@@ -19,6 +19,7 @@ import { useHidScanner } from './hooks/useHidScanner';
 import { usePackageHandlers } from './hooks/usePackageHandlers';
 import { usePwaAndVoice } from './hooks/usePwaAndVoice';
 import { useRepoSync } from './hooks/useRepoSync';
+import { subscribeActiveUsersFirebase } from './services/activePresenceService';
 import { computeGlobalDashboardSummary } from './services/gateSelectors';
 import { getWmsRepository, type GateStateSnapshot } from './services/repository';
 import { syncEngine } from './sync/syncEngine';
@@ -57,8 +58,10 @@ export default function App() {
   const [zebraOpen, setZebraOpen] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [deadLettersOpen, setDeadLettersOpen] = useState(false);
+  const [conflictsOpen, setConflictsOpen] = useState(false);
   const [shiftHandoverOpen, setShiftHandoverOpen] = useState(false);
   const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
+  const [onlineDevicesCount, setOnlineDevicesCount] = useState<number | undefined>(undefined);
   const [hidEnabled, setHidEnabled] = useState(() => loadDevicePrefs().hidEnabled);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -132,6 +135,16 @@ export default function App() {
     onGateData: handleGateData,
     onSyncSnap: setSyncSnap,
   });
+
+  useEffect(() => {
+    if (!auth.user || repo.mode !== 'FIREBASE') {
+      setOnlineDevicesCount(undefined);
+      return;
+    }
+    return subscribeActiveUsersFirebase((entries) => {
+      setOnlineDevicesCount(entries.filter((e) => e.isOnline).length);
+    });
+  }, [auth.user, repo]);
 
   const globalSummary = useMemo(
     () => computeGlobalDashboardSummary({ deliveries, units, dispatches, photos, localPhotos }),
@@ -219,6 +232,7 @@ export default function App() {
         pendingCount={syncSnap.pendingCount}
         deadLetterCount={syncSnap.deadLetterCount}
         conflictCount={syncSnap.conflictCount}
+        onlineDevicesCount={onlineDevicesCount}
         pausedForAuth={syncSnap.pausedForAuth}
         lastSyncAt={syncSnap.lastSyncAt}
         quotaExceeded={syncSnap.quotaExceeded}
@@ -230,14 +244,17 @@ export default function App() {
         hidEnabled={hidEnabled}
         hasPlVoice={pwa.plVoiceOk}
         onSyncNow={() => {
-          void syncEngine.forceFlush().then(() => {
+          void (async () => {
+            await syncEngine.forceFlush();
+            if (repo.forceCloudRefresh) await repo.forceCloudRefresh();
+            const offline = typeof navigator !== 'undefined' && !navigator.onLine;
             notify(
-              typeof navigator !== 'undefined' && !navigator.onLine ? 'warn' : 'info',
-              typeof navigator !== 'undefined' && !navigator.onLine
+              offline ? 'warn' : 'info',
+              offline
                 ? 'Brak połączenia z siecią — zmiany czekają w kolejce offline.'
-                : 'Zakończono sprawdzanie i wysyłkę kolejki.',
+                : 'Zsynchronizowano kolejkę i odświeżono dane z chmury.',
             );
-          });
+          })();
         }}
         onSelectPaczkiTab={setPaczkiTab}
         onSelectGlobalTab={setGlobalTab}
@@ -248,6 +265,7 @@ export default function App() {
         onOpenZebra={() => setZebraOpen(true)}
         onSwitchDepartment={() => { setDepartment((d) => (d === 'PACZKI' ? 'GLOBAL' : 'PACZKI')); setZebraOpen(false); }}
         onOpenDeadLetters={() => setDeadLettersOpen(true)}
+        onOpenConflicts={() => setConflictsOpen(true)}
         onApplySwUpdate={pwa.applyOrCheckUpdate}
         onLogout={() => void auth.logout()}
       >
@@ -266,6 +284,7 @@ export default function App() {
               onCompleteMultiPack={pkgHandlers.handleCompleteMultiPack}
               onUndoLast={pkgHandlers.handleUndoLast}
               onAssignSector={pkgHandlers.handleAssignSector}
+              onBulkIssueSector={pkgHandlers.handleBulkIssueSector}
               onAssignStatus={pkgHandlers.handleAssignStatus}
               onDeletePackages={pkgHandlers.handleDeletePackages}
               onOpenZebra={zebra.openForTarget}
@@ -327,6 +346,8 @@ export default function App() {
         setPinDialogOpen={setPinDialogOpen}
         deadLettersOpen={deadLettersOpen}
         setDeadLettersOpen={setDeadLettersOpen}
+        conflictsOpen={conflictsOpen}
+        setConflictsOpen={setConflictsOpen}
         shiftHandoverOpen={shiftHandoverOpen}
         setShiftHandoverOpen={setShiftHandoverOpen}
         voiceSettingsOpen={voiceSettingsOpen}

@@ -18,6 +18,7 @@ export interface ParsedAwbResult {
   serviceLabel?: string;
   valid: boolean;
   validationStatus: ScanValidationStatus;
+  colliIndex?: number | null;
   colliTotal: number | null;
   weightKg: number | null;
   confidence?: number;
@@ -33,10 +34,19 @@ export interface ParsedAwbResult {
 }
 
 const TOKEN_SPLIT_RE = /[,;\s|\t\n\r]+/;
-const COLLI_EXPLICIT_RE = /(?:colli|szt\.?|pcs|pkg|paczek|packs?|op\.?)\s*[:=]?\s*(\d{1,3})(?![\d.,]|\s*(?:kg|kilo|lbs?))/i;
+const COLLI_EXPLICIT_RE = /(?:colli|szt\.?|pcs|pkg|paczek|packs?|op\.?)\s*[:=]?\s*(\d{1,3})(?![\d.,]|\s*(?:kg|kilo|lbs?|\/|z\b|of\b))/i;
 const COLLI_SUFFIX_RE = /(?<!\d)(\d{1,3})\s*(?:colli|szt\.?|pcs|pkg|paczek|packs?)\b/i;
-const COLLI_FRACTION_RE = /(?:colli|szt|pcs|pkg|paczka)\s*[:=]?\s*\d{1,3}\s*\/\s*(\d{1,3})/i;
+const COLLI_KEYWORD_FRACTION_RE = /(?:colli|szt\.?|pcs|pkg|paczka|paczki|piece|parcel|karton|box|opak\.?)\s*[:=#-]?\s*(\d{1,2})\s*(?:\/|\bz\b|\bof\b)\s*(\d{1,2})\b/i;
+const COLLI_BRACKET_FRACTION_RE = /(?:\(|\[|#)(\d{1,2})\s*\/\s*(\d{1,2})(?:\)|\])/;
+const COLLI_WORD_FRACTION_RE = /\b([1-9]\d?)\s+(?:z|of)\s+([1-9]\d?)\b/i;
+const COLLI_BARE_FRACTION_RE = /(?:^|[\s|,;])([1-9]\d?)\s*\/\s*([1-9]\d?)(?!\/\d)(?=$|[\s|,;])/g;
+const DATE_PREFIX_RE = /(?:data(?:\s+nadania)?|date|dnia|dn\.?|termin|od|do|godz\.?)\s*:?\s*$/i;
 const WEIGHT_RE = /(\d+(?:[.,]\d{1,3})?)\s*(kg|kilo(?:gram(?:y|ów)?)?|lbs?)\b/i;
+
+export interface ColliFractionMatch {
+  colliIndex: number;
+  colliTotal: number;
+}
 
 export function extractWeightKg(text: string): number | null {
   const match = text.match(WEIGHT_RE);
@@ -48,15 +58,53 @@ export function extractWeightKg(text: string): number | null {
   return Math.round(kg * 100) / 100;
 }
 
+function toValidFraction(rawIdx: string, rawTot: string): ColliFractionMatch | null {
+  const colliIndex = Number(rawIdx);
+  const colliTotal = Number(rawTot);
+  if (!Number.isInteger(colliIndex) || !Number.isInteger(colliTotal)) return null;
+  if (colliIndex < 1 || colliTotal < 2 || colliTotal > 99 || colliIndex > colliTotal) return null;
+  return { colliIndex, colliTotal };
+}
+
 /**
- * Wymaga jawnego słowa kluczowego — sama data „06/11” nigdy nie da colli = 11.
+ * Wykrywa licznik wielopaczki (np. "paczka 2/5", "(2/5)", "2 z 5", "2 of 5", lub gołe "2/5").
+ * Chroni daty w formacie DD/MM (np. "06/11", "06/11/2026" lub po "Data nadania").
+ */
+export function extractColliFraction(text: string): ColliFractionMatch | null {
+  const kw = text.match(COLLI_KEYWORD_FRACTION_RE);
+  if (kw) {
+    const valid = toValidFraction(kw[1], kw[2]);
+    if (valid) return valid;
+  }
+  const bracket = text.match(COLLI_BRACKET_FRACTION_RE);
+  if (bracket) {
+    const valid = toValidFraction(bracket[1], bracket[2]);
+    if (valid) return valid;
+  }
+  const word = text.match(COLLI_WORD_FRACTION_RE);
+  if (word) {
+    const before = text.slice(0, word.index ?? 0);
+    if (!DATE_PREFIX_RE.test(before)) {
+      const valid = toValidFraction(word[1], word[2]);
+      if (valid) return valid;
+    }
+  }
+  for (const m of text.matchAll(COLLI_BARE_FRACTION_RE)) {
+    const start = m.index ?? 0;
+    const before = text.slice(0, start);
+    if (DATE_PREFIX_RE.test(before)) continue;
+    const valid = toValidFraction(m[1], m[2]);
+    if (valid) return valid;
+  }
+  return null;
+}
+
+/**
+ * Zwraca całkowitą liczbę sztuk (colliTotal) z licznika 1/N lub jawnego opisu colli/szt.
  */
 export function extractColliCount(text: string): number | null {
-  const frac = text.match(COLLI_FRACTION_RE);
-  if (frac) {
-    const n = Number(frac[1]);
-    return n >= 1 && n <= 999 ? n : null;
-  }
+  const frac = extractColliFraction(text);
+  if (frac) return frac.colliTotal;
   const suffix = text.match(COLLI_SUFFIX_RE);
   if (suffix) {
     const n = Number(suffix[1]);
@@ -78,8 +126,11 @@ export function classifySingleToken(
   const isBarcode = Boolean(opts?.isBarcode);
   const barcodeFormat = opts?.barcodeFormat;
   const mode = opts?.carrierMode ?? 'ALL';
-  const colliTotal = extractColliCount(fullContext || token);
-  const weightKg = extractWeightKg(fullContext || token);
+  const ctxText = fullContext || token;
+  const colliFrac = extractColliFraction(ctxText);
+  const colliTotal = colliFrac?.colliTotal ?? extractColliCount(ctxText);
+  const colliIndex = colliFrac?.colliIndex ?? null;
+  const weightKg = extractWeightKg(ctxText);
 
   const verdict = UniversalAwbValidator.validate(token, {
     mode,
@@ -94,6 +145,7 @@ export function classifySingleToken(
       serviceLabel: 'NIEJEDNOZNACZNY',
       valid: false,
       validationStatus: 'AMBIGUOUS',
+      colliIndex,
       colliTotal,
       weightKg,
       confidence: 0,
@@ -116,6 +168,7 @@ export function classifySingleToken(
       serviceLabel: verdict.serviceLabel,
       valid: false,
       validationStatus: 'INVALID',
+      colliIndex,
       colliTotal,
       weightKg,
       confidence: 0,
@@ -143,6 +196,7 @@ export function classifySingleToken(
     serviceLabel: verdict.serviceLabel,
     valid: true,
     validationStatus: verdict.validationResult,
+    colliIndex,
     colliTotal,
     weightKg,
     confidence: candidate.confidence,
@@ -182,8 +236,8 @@ export function parseAwbInput(
   const seen = new Set<string>();
 
   for (const token of tokens) {
-    if (/^\d{1,2}\/\d{1,2}$/.test(token)) continue;
-    if (/^(?:colli|szt\.?|pcs|pkg|paczek|packs?|kg|kilo|lbs?|tel\.?|kom\.?|trk#?|awb|hawb)$/i.test(token)) {
+    if (/^[(\[]?\d{1,2}\/\d{1,2}[)\]]?$/.test(token)) continue;
+    if (/^(?:colli|szt\.?|pcs|pkg|paczka|paczki|paczek|packs?|piece|parcel|kg|kilo|lbs?|tel\.?|kom\.?|trk#?|awb|hawb|of|z)$/i.test(token)) {
       continue;
     }
     if (/^\d+(?:[.,]\d+)?(?:kg|lbs?|szt|pcs)$/i.test(token)) continue;

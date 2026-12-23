@@ -114,7 +114,7 @@ export function ScanStatusCard({
         <div className="py-2 text-center space-y-1">
           <div className="text-[16px] font-bold tracking-wide text-[#E3E8EF]">CZEKAM NA SKAN</div>
           <div className="text-[12px] text-[#8896AA]">
-            Zeskanuj kod kreskowy AWB lub wpisz go ręcznie.
+            Zeskanuj numer AWB z bazy (nowe paczki dodaj przez WKLEJ lub BUFOR).
           </div>
         </div>
       ) : (

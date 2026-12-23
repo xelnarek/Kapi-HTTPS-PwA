@@ -18,6 +18,7 @@ interface AppShellProps {
   pendingCount: number;
   deadLetterCount: number;
   conflictCount?: number;
+  onlineDevicesCount?: number;
   pausedForAuth?: boolean;
   lastSyncAt?: number | null;
   quotaExceeded: boolean;
@@ -38,6 +39,7 @@ interface AppShellProps {
   onOpenZebra: () => void;
   onSwitchDepartment: () => void;
   onOpenDeadLetters: () => void;
+  onOpenConflicts?: () => void;
   onApplySwUpdate: () => void;
   onLogout: () => void;
   children: ReactNode;
@@ -55,6 +57,7 @@ export function AppShell({
   pendingCount,
   deadLetterCount,
   conflictCount = 0,
+  onlineDevicesCount,
   pausedForAuth = false,
   lastSyncAt = null,
   quotaExceeded,
@@ -75,6 +78,7 @@ export function AppShell({
   onOpenZebra,
   onSwitchDepartment,
   onOpenDeadLetters,
+  onOpenConflicts,
   onApplySwUpdate,
   onLogout,
   children,
@@ -89,6 +93,7 @@ export function AppShell({
         pendingCount={pendingCount}
         deadLetterCount={deadLetterCount}
         conflictCount={conflictCount}
+        onlineDevicesCount={onlineDevicesCount}
         pausedForAuth={pausedForAuth}
         lastSyncAt={lastSyncAt}
         printerConnected={printerConnected}
@@ -106,6 +111,7 @@ export function AppShell({
         onOpenZebra={onOpenZebra}
         onSwitchDepartment={onSwitchDepartment}
         onOpenDeadLetters={onOpenDeadLetters}
+        onOpenConflicts={onOpenConflicts}
         onLogout={onLogout}
       />
 

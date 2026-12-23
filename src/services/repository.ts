@@ -111,6 +111,12 @@ export interface WmsRepository {
     updatedByUid: string,
     operatorName: string,
   ): Promise<void>;
+  batchIssuePackagesToSector(
+    ids: string[],
+    sector: PackageSector,
+    updatedByUid: string,
+    operatorName: string,
+  ): Promise<{ updated: number; skippedIssued: number }>;
   deletePackages(ids: string[], updatedByUid: string, operatorName: string): Promise<void>;
   clearPackages(updatedByUid: string, operatorName: string): Promise<void>;
   upsertAtypicalRecord(input: AtypicalUpsertInput): Promise<AtypicalRecord>;
@@ -151,6 +157,7 @@ export interface WmsRepository {
   loadOlderGateDeliveries?(afterUpdatedAt: number | null): Promise<GateDelivery[]>;
   loadOlderGateUnits?(afterUpdatedAt: number | null): Promise<GateUnit[]>;
   refreshGateData?(): Promise<void>;
+  forceCloudRefresh?(): Promise<{ packagesPulled: number; atypicalPulled: number }>;
   dispose(): void;
 }
 

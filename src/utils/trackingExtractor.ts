@@ -106,8 +106,12 @@ export function extractTrackingCode(norm: NormalizedTrackingResult): TrackingExt
     };
   }
 
-  // 5. Etykieta tekstowa / pojedynczy token osadzony w krótkim zdaniu (np. "TRK# 794644790131 OK")
-  if (rawMatches.length === 1 && rawMatches[0] !== candidate && !/^JJD/i.test(candidate)) {
+  // 5. Etykieta tekstowa / pojedynczy token osadzony w krótkim zdaniu (np. "TRK# 794644790131 OK" lub "JJD... 2/5")
+  if (
+    rawMatches.length === 1 &&
+    rawMatches[0] !== candidate &&
+    (!/^JJD/i.test(candidate) || rawMatches[0].startsWith('JJD'))
+  ) {
     return {
       extractedTrackingNumber: rawMatches[0],
       extractionMethod: 'INLINE_TEXT',

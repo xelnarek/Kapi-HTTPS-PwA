@@ -32,6 +32,7 @@ export interface SyncConflictRecord {
   id: string;
   entityType: string;
   entityKey: string;
+  displayKey?: string;
   localSummary: string;
   remoteSummary: string;
   localPayload: unknown;

@@ -97,6 +97,8 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Proces
     let lastServiceLabel = 'AUTO';
     let lastWasAlreadyIssued = false;
     let lastWasRepeatStay = false;
+    let lastCompletedMulti = false;
+    let lastDetectedLabelFraction: string | null = null;
 
     for (const item of opts.items) {
       if (!item.valid) {
@@ -128,6 +130,36 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Proces
       const carrier = item.carrier;
       lastServiceLabel = resolveServiceLabel(carrier, item.awb, item.serviceLabel);
 
+      if (!existing && !hasExplicitImportStatus) {
+        triggerScanFeedback('err', 'Brak paczki w bazie');
+        opts.onNotify(
+          'err',
+          `AWB ${item.awb} nie figuruje w bazie. Dodaj manifest przez WKLEJ lub BUFOR.`,
+        );
+        return {
+          feedback: 'err',
+          detail: {
+            kind: 'err',
+            timestamp: Date.now(),
+            headline: 'BRAK PACZKI W BAZIE',
+            subtitle: `AWB: ${item.awb} nie figuruje w bazie (OCZEKIWANIE / ZOSTAJE). Dodaj najpierw przez WKLEJ lub BUFOR.`,
+            awb: item.awb,
+            carrier,
+            serviceLabel: 'SPOZA BAZY',
+            status: PackageStatus.OCZEKIWANIE,
+            sector: opts.sector,
+            colliScanned: 0,
+            colliTotal: item.colliTotal ?? 1,
+            isComplete: false,
+          },
+        };
+      }
+
+      const hasLabelMultiCounter = Boolean(item.colliIndex && item.colliTotal && item.colliTotal > 1);
+      if (hasLabelMultiCounter && item.colliIndex && item.colliTotal) {
+        lastDetectedLabelFraction = `${item.colliIndex}/${item.colliTotal}`;
+      }
+
       if (existing) {
         if (existing.status === PackageStatus.WYDANE) {
           lastWasAlreadyIssued = true;
@@ -138,23 +170,24 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Proces
 
         const requestedMultiTotal = opts.multiEnabled ? Math.max(2, opts.multiTotal) : 1;
         const nextTotal = Math.max(existing.colliTotal, item.colliTotal ?? 1, requestedMultiTotal);
-        const startingMultiFromSingleWaiting =
-          opts.multiEnabled &&
+        const useMultiProgression = !hasExplicitImportStatus && (opts.multiEnabled || hasLabelMultiCounter);
+        const startingMultiFromWaiting =
+          useMultiProgression &&
           existing.status === PackageStatus.OCZEKIWANIE &&
-          !existing.isMulti &&
-          existing.colliTotal === 1;
+          (!existing.isMulti || existing.colliScanned >= nextTotal || existing.colliScanned <= 0);
+        const prevScannedForCompletion = startingMultiFromWaiting ? 0 : existing.colliScanned;
 
         let nextScanned: number;
-        if (!opts.multiEnabled) {
+        if (!useMultiProgression) {
           nextScanned = nextTotal;
-        } else if (startingMultiFromSingleWaiting) {
+        } else if (startingMultiFromWaiting) {
           nextScanned = 1;
         } else {
           nextScanned = Math.min(nextTotal, existing.colliScanned + 1);
         }
 
         const nextSector = sectorChosen ? opts.sector : existing.sector;
-        const allPiecesScanned = !opts.multiEnabled || nextScanned >= nextTotal;
+        const allPiecesScanned = !useMultiProgression || nextScanned >= nextTotal;
         const nextStatus = hasExplicitImportStatus
           ? (opts.defaultStatus as PackageStatus)
           : sectorChosen
@@ -167,9 +200,13 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Proces
           !hasExplicitImportStatus &&
           !sectorChosen &&
           existing.status === PackageStatus.ZOSTAJE &&
-          (!opts.multiEnabled || existing.colliScanned >= nextTotal)
+          (!useMultiProgression || existing.colliScanned >= nextTotal)
         ) {
           lastWasRepeatStay = true;
+        }
+
+        if (!hasExplicitImportStatus && nextTotal > 1 && prevScannedForCompletion < nextTotal && nextScanned >= nextTotal) {
+          lastCompletedMulti = true;
         }
 
         const saved = await opts.repo.upsertPackage({
@@ -181,7 +218,7 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Proces
           colliTotal: nextTotal,
           colliScanned: nextScanned,
           weightKg: item.weightKg ?? existing.weightKg,
-          isMulti: nextTotal > 1 || opts.multiEnabled || existing.isMulti,
+          isMulti: nextTotal > 1 || useMultiProgression || existing.isMulti,
           notes: existing.notes,
           createdByUid: existing.createdByUid,
           updatedByUid: opts.uid,
@@ -204,13 +241,13 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Proces
       const colliTotal = opts.multiEnabled
         ? Math.max(2, item.colliTotal ?? opts.multiTotal)
         : Math.max(1, item.colliTotal ?? 1);
-      const colliScanned = opts.multiEnabled ? 1 : colliTotal;
-      const allPiecesScanned = !opts.multiEnabled || colliScanned >= colliTotal;
-      const initialStatus = hasExplicitImportStatus
-        ? (opts.defaultStatus as PackageStatus)
-        : sectorChosen && allPiecesScanned
-          ? PackageStatus.WYDANE
-          : PackageStatus.ZOSTAJE;
+      const initialStatus = opts.defaultStatus as PackageStatus;
+      const colliScanned =
+        initialStatus === PackageStatus.OCZEKIWANIE && colliTotal > 1
+          ? 0
+          : opts.multiEnabled
+            ? 1
+            : colliTotal;
 
       const saved = await opts.repo.upsertPackage({
         awb: item.awb,
@@ -264,34 +301,44 @@ export async function processScanBatch(opts: ProcessScanOptions): Promise<Proces
 
     const fbKind: FeedbackKind = warnCount > 0 ? 'warn' : 'ok';
     if (rec && opts.items.length === 1) {
+      const fractionNote = lastDetectedLabelFraction ? ` • Etykieta ${lastDetectedLabelFraction}` : '';
       const headline = !isComplete
         ? sectorChosen
           ? `SKAN WYDANIA (${rec.colliScanned}/${rec.colliTotal})`
           : `SKAN ZJAZDU (${rec.colliScanned}/${rec.colliTotal})`
-        : rec.status === PackageStatus.WYDANE
-          ? 'WYDANO PACZKĘ'
-          : lastWasRepeatStay
-            ? 'ZOSTAJE — BEZ ZMIAN'
-            : rec.status === PackageStatus.ZOSTAJE
-              ? 'ZJAZD PACZKI: ZOSTAJE'
-              : 'DODANO DO OCZEKIWANIA';
+        : lastCompletedMulti
+          ? rec.status === PackageStatus.WYDANE
+            ? `KOMPLET WIELOPACZKI (${rec.colliTotal}/${rec.colliTotal}) — WYDANO`
+            : `KOMPLET WIELOPACZKI (${rec.colliTotal}/${rec.colliTotal})`
+          : rec.status === PackageStatus.WYDANE
+            ? 'WYDANO PACZKĘ'
+            : lastWasRepeatStay
+              ? 'ZOSTAJE — BEZ ZMIAN'
+              : rec.status === PackageStatus.ZOSTAJE
+                ? 'ZJAZD PACZKI: ZOSTAJE'
+                : 'DODANO DO OCZEKIWANIA';
 
       const subtitle = !isComplete
-        ? `AWB: ${rec.awb} • Zeskanowano ${rec.colliScanned} z ${rec.colliTotal} pod-paczek (${sectorChosen ? `sektor ${SECTOR_LABELS[rec.sector]}` : 'stan ZOSTAJE'}).`
-        : rec.status === PackageStatus.WYDANE
-          ? `AWB: ${rec.awb} • Przypisano sektor ${SECTOR_LABELS[rec.sector]} i wydano (WYDANE).`
-          : lastWasRepeatStay
-            ? `AWB: ${rec.awb} • Już w statusie ZOSTAJE (${rec.colliScanned}/${rec.colliTotal} szt.) — ponowny skan bez zmian.`
-            : `AWB: ${rec.awb} • Przeniesiono na stan magazynowy (${STATUS_LABELS[rec.status].toUpperCase()}).`;
+        ? `AWB: ${rec.awb}${fractionNote} • Zeskanowano ${rec.colliScanned} z ${rec.colliTotal} pod-paczek (${sectorChosen ? `sektor ${SECTOR_LABELS[rec.sector]}` : 'stan ZOSTAJE'}).`
+        : lastCompletedMulti
+          ? `AWB: ${rec.awb}${fractionNote} • Skompletowano wszystkie ${rec.colliTotal} z ${rec.colliTotal} szt.${rec.status === PackageStatus.WYDANE ? ` i wydano do sektora ${SECTOR_LABELS[rec.sector]}.` : ' (stan ZOSTAJE).'}`
+          : rec.status === PackageStatus.WYDANE
+            ? `AWB: ${rec.awb} • Przypisano sektor ${SECTOR_LABELS[rec.sector]} i wydano (WYDANE).`
+            : lastWasRepeatStay
+              ? `AWB: ${rec.awb} • Już w statusie ZOSTAJE (${rec.colliScanned}/${rec.colliTotal} szt.) — ponowny skan bez zmian.`
+              : `AWB: ${rec.awb} • Przeniesiono na stan magazynowy (${STATUS_LABELS[rec.status].toUpperCase()}).`;
 
-      triggerScanFeedback(
-        fbKind,
-        !isComplete
-          ? `${rec.colliScanned} z ${rec.colliTotal}`
+      const speech = !isComplete
+        ? `${rec.colliScanned} z ${rec.colliTotal}`
+        : lastCompletedMulti
+          ? rec.status === PackageStatus.WYDANE
+            ? `Komplet wielopaczki, wydano ${SECTOR_LABELS[rec.sector]}`
+            : `Komplet wielopaczki ${rec.colliTotal} z ${rec.colliTotal}`
           : rec.status === PackageStatus.WYDANE
             ? SECTOR_LABELS[rec.sector]
-            : STATUS_LABELS[rec.status],
-      );
+            : STATUS_LABELS[rec.status];
+
+      triggerScanFeedback(fbKind, speech, { multiComplete: lastCompletedMulti });
       opts.onNotify(fbKind, subtitle);
 
       return {

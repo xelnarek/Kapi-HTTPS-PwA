@@ -56,7 +56,7 @@ import type {
   RepositoryStateListener,
   WmsRepository,
 } from './repository';
-import { batchUpdatePackagesField, savePackageRecordLocal } from './packageLocalOps';
+import { batchIssuePackagesLocal, batchUpdatePackagesField, savePackageRecordLocal } from './packageLocalOps';
 import {
   appendAuditEntry,
   buildAndSaveAtypicalRecord,
@@ -168,6 +168,13 @@ export class MockAdapter implements WmsRepository {
     const count = await batchUpdatePackagesField(ids, { sector }, updatedByUid, 'MOCK');
     if (count > 0) await appendAuditEntry(COLLECTIONS.PACKAGES, 'BATCH_SECTOR', `${count}`, `Przypisano sektor ${sector} do ${count} wpisów`, operatorName, updatedByUid);
     await this.notifyAll();
+  }
+
+  async batchIssuePackagesToSector(ids: string[], sector: PackageSector, updatedByUid: string, operatorName: string) {
+    const res = await batchIssuePackagesLocal(ids, sector, updatedByUid, 'MOCK');
+    if (res.updated > 0) await appendAuditEntry(COLLECTIONS.PACKAGES, 'BATCH_ISSUE', `${res.updated}`, `Wydano zbiorczo ${res.updated} paczek do ${sector}`, operatorName, updatedByUid);
+    await this.notifyAll();
+    return res;
   }
 
   async deletePackages(ids: string[], updatedByUid: string, operatorName: string) {
