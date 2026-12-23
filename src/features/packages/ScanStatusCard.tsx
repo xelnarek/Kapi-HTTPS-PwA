@@ -182,21 +182,27 @@ export function ScanStatusCard({
                 )}
               </div>
 
-              <div className="space-y-1.5 pt-0.5">
-                <div className="text-[11px] text-[#97A3B4]">Szybkie wydanie do sektora:</div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {ACTIVE_SECTORS.map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => onQuickIssueSector(rec, sec)}
-                      className={`min-h-[40px] rounded-xl bg-[#141920] border text-[12px] font-bold transition-colors active:scale-95 ${SECTOR_ACCENT[sec]}`}
-                    >
-                      {sec}
-                    </button>
-                  ))}
+              {curStatus === 'WYDANE' ? (
+                <div className="rounded-xl bg-[#6B9EC8]/10 border border-[#6B9EC8]/35 px-3 py-2 text-[12px] text-[#8BC0EC]">
+                  Wydano do sektora: <strong className="text-[#E3E8EF]">{rec.sector}</strong>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="text-[11px] text-[#97A3B4]">Szybkie wydanie do sektora:</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {ACTIVE_SECTORS.map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => onQuickIssueSector(rec, sec)}
+                        className={`min-h-[40px] rounded-xl bg-[#141920] border text-[12px] font-bold transition-colors active:scale-95 ${SECTOR_ACCENT[sec]}`}
+                      >
+                        {sec}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {isMultiIncomplete ? (
                 <div className="rounded-xl bg-[#141920] border border-[#26303D] p-3 text-left space-y-2">

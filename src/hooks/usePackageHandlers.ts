@@ -90,6 +90,11 @@ export function usePackageHandlers({
   const handleQuickIssueToSector = useCallback(
     async (pkg: PackageRecord, targetSector: PackageSector): Promise<PackageRecord | null> => {
       if (!uid) return null;
+      if (pkg.status === PackageStatus.WYDANE) {
+        triggerScanFeedback('warn', `Duplikat, już wydana ${SECTOR_LABELS[pkg.sector]}`);
+        notify('warn', `Duplikat: ${pkg.awb} została już wcześniej wydana (sektor ${SECTOR_LABELS[pkg.sector]}).`);
+        return null;
+      }
       const saved = await repo.upsertPackage({
         id: pkg.id,
         awb: pkg.awb,

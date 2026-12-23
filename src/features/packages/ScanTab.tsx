@@ -59,7 +59,6 @@ export function ScanTab({
   const [hidModalOpen, setHidModalOpen] = useState(false);
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
-  const [targetStatus, setTargetStatus] = useState<PackageStatus>(PackageStatus.ZOSTAJE);
   const [bulkStatus, setBulkStatus] = useState<PackageStatus>(PackageStatus.OCZEKIWANIE);
   const [printPreviewRecord, setPrintPreviewRecord] = useState<PackageRecord | null>(null);
   const [cooldownSec, setCooldownSec] = useState(() => loadDevicePrefs().scannerCooldownSec);
@@ -140,7 +139,7 @@ export function ScanTab({
             awb: rawText.trim() || '—',
             carrier: 'INNE' as PackageRecord['carrier'],
             serviceLabel: 'ODRZUCONO',
-            status: targetStatus,
+            status: PackageStatus.ZOSTAJE,
             sector,
             colliScanned: 0,
             colliTotal: 1,
@@ -155,7 +154,6 @@ export function ScanTab({
         multiEnabled,
         multiTotal,
         carrierOverride: carrierMode,
-        defaultStatus: targetStatus,
       });
       applyOutcome(outcome);
       if (clearInputOnSuccess && outcome.feedback !== 'err') {
@@ -163,7 +161,7 @@ export function ScanTab({
         void clearDraft(DRAFT_KEYS.SCAN_INPUT);
       }
     },
-    [carrierMode, targetStatus, sector, multiEnabled, multiTotal, onScanSubmit, applyOutcome, onNotify],
+    [carrierMode, sector, multiEnabled, multiTotal, onScanSubmit, applyOutcome, onNotify],
   );
 
   const handleBulkPaste = async () => {
@@ -192,11 +190,10 @@ export function ScanTab({
         multiEnabled,
         multiTotal,
         carrierOverride: carrierMode,
-        defaultStatus: targetStatus,
       });
       applyOutcome(outcome);
     },
-    [sector, multiEnabled, multiTotal, carrierMode, targetStatus, onScanSubmit, applyOutcome],
+    [sector, multiEnabled, multiTotal, carrierMode, onScanSubmit, applyOutcome],
   );
 
   const handleHidScan = useCallback(
@@ -212,10 +209,9 @@ export function ScanTab({
         multiEnabled,
         multiTotal,
         carrierOverride: carrierMode,
-        defaultStatus: targetStatus,
       }).then((outcome) => applyOutcome(outcome));
     },
-    [carrierMode, sector, multiEnabled, multiTotal, targetStatus, onScanSubmit, applyOutcome, onNotify],
+    [carrierMode, sector, multiEnabled, multiTotal, onScanSubmit, applyOutcome, onNotify],
   );
 
   useHidConsumer(!cameraOpen && !pasteModalOpen, 20, handleHidScan);
@@ -320,10 +316,8 @@ export function ScanTab({
       />
 
       <ScanTargetBar
-        targetStatus={targetStatus}
         selectedSector={sector}
         canPrint={recentOps.length > 0}
-        onSelectStatus={setTargetStatus}
         onSelectSector={(s) => {
           setSector(s);
           onNotify('info', `Aktywny sektor: ${SECTOR_LABELS[s]}`);
